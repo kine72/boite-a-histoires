@@ -33,9 +33,9 @@ function render(){
     </section>
     <section class="panel export-panel">
       <div class="section-head"><span class="step">03</span><div><h3>Vérifier et exporter</h3><p>Création de l'archive STUdio sur cet appareil.</p></div></div>
-      <div class="notice"><strong>À savoir pour cette première version</strong><br>Le traitement des images, le découpage et l'encodage audio sont locaux. Les sons natifs de menu sont à importer pour chaque catégorie. L'aperçu interactif et la synthèse Piper arriveront dans les lots suivants.</div>
+      <div class="notice"><strong>Traitement local</strong><br>Les images, les sons et l'aperçu sont traités dans votre navigateur. Rien n'est envoyé sur Internet. La synthèse vocale Piper sera ajoutée au lot 3.</div>
       <div id="validation" class="validation"></div>
-      <button class="btn primary" id="exportBtn">Préparer et télécharger le pack ZIP <span>↗</span></button>
+      <div class="export-actions"><button class="btn secondary" id="previewBtn">▶ Prévisualiser la boîte</button><button class="btn primary" id="exportBtn">Préparer et télécharger le pack ZIP <span>↗</span></button></div>
       <p class="privacy">Vos fichiers ne sont pas téléversés. L'export est généré dans la mémoire de votre navigateur.</p>
     </section>
     <footer>ATELIER D'HISTOIRES <span>Version 0.1 · Lot 1</span></footer>
@@ -114,6 +114,7 @@ function bind(){
     });
   });
   document.querySelector("#exportBtn").addEventListener("click",exportPack);
+  document.querySelector("#previewBtn").addEventListener("click",previewPack);
 }
 
 async function loadImage(file){
@@ -199,73 +200,165 @@ const controls=(wheel,ok,home,pause,autoplay)=>({wheel,ok,home,pause,autoplay});
 function action(name,type,options,groupId){return {id:uid(),name,type,groupId,options:options.map(s=>s.uuid)}}
 function transition(a,index=0){return {actionNode:a.id,optionIndex:index}}
 
-async function exportPack(){
-  const errors=validate();updateValidation();if(errors.length){toast("Corrigez les points signalés avant l'export.");return}
-  const btn=document.querySelector("#exportBtn");btn.disabled=true;btn.textContent="Préparation des images et des sons…";
-  try{
-    const zip=new JSZip(), assets=new Map();
-    const imageAsset=async img=>{if(!img)return null;return await addAsset(zip,img.blob,".png")};
-    const audioAsset=async (file,a=0,b=0)=>{if(!file)return null;const blob=await encodeMp3(file,a,b);return await addAsset(zip,blob,".mp3")};
-    const coverImg=await imageAsset(state.coverImage),coverSound=await audioAsset(state.coverAudio);
-    const stages=[],actions=[];
-    const categoryMenus=[];
-    for(let ci=0;ci<state.categories.length;ci++){
-      const cat=state.categories[ci], group=cat.id;
-      const catImg=await imageAsset(cat.image);
-      const catTitle=state.categories.length>1?await audioAsset(cat.titleAudio):null;
-      const prompt=await audioAsset(cat.menuAudio);
-      const entries=[];
-      for(let ii=0;ii<cat.items.length;ii++){
-        const it=cat.items[ii];
-        entries.push({item:it,image:await imageAsset(it.image),titleAudio:await audioAsset(it.titleAudio),audio:await audioAsset(it.audio,it.trimStart,it.trimEnd)});
-      }
-      categoryMenus.push({cat,group,catImg,catTitle,prompt,entries});
-    }
 
-    const cover=stage({name:"Couverture",type:"cover",image:coverImg,audio:coverSound,controls:controls(true,true,false,false,false),squareOne:true,x:0,y:0});
-    stages.push(cover);
-    if(categoryMenus.length===1){
-      const m=categoryMenus[0];
-      const q=stage({name:"Question",type:"menu.questionstage",audio:m.prompt,controls:controls(false,false,false,false,true),groupId:m.group,x:1,y:0});
-      const options=m.entries.map((e,i)=>stage({name:e.item.title,type:"menu.optionstage",image:e.image,audio:e.titleAudio,controls:controls(true,true,true,false,false),home:null,groupId:m.group,x:i,y:1}));
-      const storyStages=m.entries.map((e,i)=>stage({name:e.item.title,type:"story",audio:e.audio,controls:controls(false,false,true,true,true),groupId:m.group,x:i,y:2}));
-      const choose=action("Choix des contenus","menu.optionsaction",options,m.group);
-      const question=action("Question","menu.questionaction",[q],m.group);
-      actions.push(question,choose);
-      cover.okTransition=transition(question);
-      q.okTransition=transition(choose);
-      options.forEach((s,i)=>s.okTransition=transition(actionForStory(i)));
-      function actionForStory(i){const a=action("Lecture : "+m.entries[i].item.title,"story.storyaction",[storyStages[i]],m.group);actions.push(a);return a}
-      storyStages.forEach((s,i)=>s.okTransition=transition(choose,i));
-      stages.push(q,...options,...storyStages);
-    }else{
-      const catStages=categoryMenus.map((m,i)=>stage({name:m.cat.name,type:"menu.optionstage",image:m.catImg,audio:m.catTitle,controls:controls(true,true,true,false,false),x:i,y:0}));
-      const catAction=action("Choix de la catégorie","menu.optionsaction",catStages,"categories");
-      cover.okTransition=transition(catAction);actions.push(catAction);
-      for(const m of categoryMenus){
-        const q=stage({name:"Question : "+m.cat.name,type:"menu.questionstage",audio:m.prompt,controls:controls(false,false,false,false,true),groupId:m.group,x:0,y:1});
-        const opts=m.entries.map((e,i)=>stage({name:e.item.title,type:"menu.optionstage",image:e.image,audio:e.titleAudio,controls:controls(true,true,true,false,false),groupId:m.group,x:i,y:2}));
-        const stories=m.entries.map((e,i)=>stage({name:e.item.title,type:"story",audio:e.audio,controls:controls(false,false,true,true,true),groupId:m.group,x:i,y:3}));
-        const qAction=action("Question : "+m.cat.name,"menu.questionaction",[q],m.group);
-        const choose=action("Choix : "+m.cat.name,"menu.optionsaction",opts,m.group);
-        actions.push(qAction,choose);catStages[categoryMenus.indexOf(m)].okTransition=transition(qAction);q.okTransition=transition(choose);
-        opts.forEach((s,i)=>{const a=action("Lecture : "+m.entries[i].item.title,"story.storyaction",[stories[i]],m.group);actions.push(a);s.okTransition=transition(a)});
-        stories.forEach((s,i)=>s.okTransition=transition(choose,i));
-        stages.push(q,...opts,...stories);
-      }
-      stages.push(...catStages);
+async function preparePack(){
+  const errors=validate();updateValidation();if(errors.length)throw new Error("Corrigez les points signalés avant de continuer.");
+  const zip=new JSZip();
+  const imageAsset=async img=>{if(!img)return null;return await addAsset(zip,img.blob,".png")};
+  const audioAsset=async (file,a=0,b=0)=>{if(!file)return null;return await addAsset(zip,await encodeMp3(file,a,b),".mp3")};
+  const coverImg=await imageAsset(state.coverImage),coverSound=await audioAsset(state.coverAudio);
+  const stages=[],actions=[],categoryMenus=[];
+  for(let ci=0;ci<state.categories.length;ci++){
+    const cat=state.categories[ci],group=cat.id;
+    const catImg=await imageAsset(cat.image);
+    const catTitle=state.categories.length>1?await audioAsset(cat.titleAudio):null;
+    const prompt=await audioAsset(cat.menuAudio);
+    const entries=[];
+    for(let ii=0;ii<cat.items.length;ii++){
+      const it=cat.items[ii];
+      entries.push({item:it,image:await imageAsset(it.image),titleAudio:await audioAsset(it.titleAudio),audio:await audioAsset(it.audio.file,it.trimStart,it.trimEnd)});
     }
-    const cleanStages=stages.map(s=>({uuid:s.uuid,name:s.name,type:s.type,groupId:s.groupId,position:s.position,...(s.squareOne?{squareOne:true}:{}),image:s.image,audio:s.audio,okTransition:s.okTransition,homeTransition:s.homeTransition,controlSettings:s.controlSettings}));
-    const storyJson={format:"v1",title:state.name.trim(),...(state.description.trim()?{description:state.description.trim()}:{}),version:1,nightModeAvailable:false,stageNodes:cleanStages,actionNodes:actions};
-    zip.file("story.json",JSON.stringify(storyJson,null,2));
-    zip.file("thumbnail.png",state.coverImage.blob);
+    categoryMenus.push({cat,group,catImg,catTitle,prompt,entries});
+  }
+  const cover=stage({name:"Couverture",type:"cover",image:coverImg,audio:coverSound,controls:controls(true,true,false,false,false),squareOne:true,x:0,y:0});
+  stages.push(cover);
+  if(categoryMenus.length===1){
+    const m=categoryMenus[0];
+    const q=stage({name:"Question",type:"menu.questionstage",audio:m.prompt,controls:controls(false,false,false,false,true),groupId:m.group,x:1,y:0});
+    const options=m.entries.map((e,i)=>stage({name:e.item.title,type:"menu.optionstage",image:e.image,audio:e.titleAudio,controls:controls(true,true,true,false,false),home:null,groupId:m.group,x:i,y:1}));
+    const storyStages=m.entries.map((e,i)=>stage({name:e.item.title,type:"story",audio:e.audio,controls:controls(false,false,true,true,true),groupId:m.group,x:i,y:2}));
+    const choose=action("Choix des contenus","menu.optionsaction",options,m.group);
+    const question=action("Question","menu.questionaction",[q],m.group);
+    actions.push(question,choose);
+    cover.okTransition=transition(question);
+    q.okTransition=transition(choose);
+    options.forEach((s,i)=>s.okTransition=transition(actionForStory(i)));
+    function actionForStory(i){const a=action("Lecture : "+m.entries[i].item.title,"story.storyaction",[storyStages[i]],m.group);actions.push(a);return a}
+    storyStages.forEach((s,i)=>s.okTransition=transition(choose,i));
+    stages.push(q,...options,...storyStages);
+  }else{
+    const catStages=categoryMenus.map((m,i)=>stage({name:m.cat.name,type:"menu.optionstage",image:m.catImg,audio:m.catTitle,controls:controls(true,true,true,false,false),x:i,y:0}));
+    const catAction=action("Choix de la catégorie","menu.optionsaction",catStages,"categories");
+    cover.okTransition=transition(catAction);actions.push(catAction);
+    for(const m of categoryMenus){
+      const q=stage({name:"Question : "+m.cat.name,type:"menu.questionstage",audio:m.prompt,controls:controls(false,false,false,false,true),groupId:m.group,x:0,y:1});
+      const opts=m.entries.map((e,i)=>stage({name:e.item.title,type:"menu.optionstage",image:e.image,audio:e.titleAudio,controls:controls(true,true,true,false,false),groupId:m.group,x:i,y:2}));
+      const stories=m.entries.map((e,i)=>stage({name:e.item.title,type:"story",audio:e.audio,controls:controls(false,false,true,true,true),groupId:m.group,x:i,y:3}));
+      const qAction=action("Question : "+m.cat.name,"menu.questionaction",[q],m.group);
+      const choose=action("Choix : "+m.cat.name,"menu.optionsaction",opts,m.group);
+      actions.push(qAction,choose);catStages[categoryMenus.indexOf(m)].okTransition=transition(qAction);q.okTransition=transition(choose);
+      opts.forEach((s,i)=>{const a=action("Lecture : "+m.entries[i].item.title,"story.storyaction",[stories[i]],m.group);actions.push(a);s.okTransition=transition(a)});
+      stories.forEach((s,i)=>s.okTransition=transition(choose,i));
+      stages.push(q,...opts,...stories);
+    }
+    stages.push(...catStages);
+  }
+  const cleanStages=stages.map(s=>({uuid:s.uuid,name:s.name,type:s.type,groupId:s.groupId,position:s.position,...(s.squareOne?{squareOne:true}:{}),image:s.image,audio:s.audio,okTransition:s.okTransition,homeTransition:s.homeTransition,controlSettings:s.controlSettings}));
+  const storyJson={format:"v1",title:state.name.trim(),...(state.description.trim()?{description:state.description.trim()}:{}),version:1,nightModeAvailable:false,stageNodes:cleanStages,actionNodes:actions};
+  zip.file("story.json",JSON.stringify(storyJson,null,2));
+  zip.file("thumbnail.png",state.coverImage.blob);
+  return {zip,storyJson};
+}
+
+async function exportPack(){
+  const btn=document.querySelector("#exportBtn");btn.disabled=true;btn.textContent="Préparation de l'archive…";
+  try{
+    const {zip}=await preparePack();
     const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE",compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob),a=document.createElement("a");
     a.href=url;a.download=(state.name.trim().toLowerCase().replace(/[^a-z0-9-_]+/g,"-")||"pack")+".zip";a.click();
-    setTimeout(()=>URL.revokeObjectURL(url),30000);
-    toast("Archive ZIP générée.");
+    setTimeout(()=>URL.revokeObjectURL(url),30000);toast("Archive ZIP générée.");
   }catch(err){console.error(err);toast("Erreur : "+(err.message||"impossible de générer le pack."))}
   finally{btn.disabled=false;btn.innerHTML='Préparer et télécharger le pack ZIP <span>↗</span>'}
+}
+
+async function previewPack(){
+  const btn=document.querySelector("#previewBtn");btn.disabled=true;btn.textContent="Préparation de l'aperçu…";
+  try{const {zip,storyJson}=await preparePack();openPreview(storyJson,zip)}
+  catch(err){console.error(err);toast("Aperçu impossible : "+(err.message||"erreur de préparation."))}
+  finally{btn.disabled=false;btn.textContent="▶ Prévisualiser la boîte"}
+}
+
+function openPreview(storyJson,zip){
+  const old=document.querySelector("#previewOverlay");if(old)old.remove();
+  const overlay=document.createElement("div");overlay.id="previewOverlay";overlay.className="preview-overlay";
+  overlay.innerHTML=`
+    <section class="preview-modal" role="dialog" aria-modal="true" aria-label="Prévisualisation du pack">
+      <header class="preview-header"><div><p class="eyebrow">SIMULATION DU PARCOURS</p><h2>Votre boîte d'histoires</h2></div><button class="iconbtn" id="closePreview" aria-label="Fermer">×</button></header>
+      <div class="preview-layout">
+        <div class="device-shell">
+          <div class="device-screen" id="deviceScreen"><div class="screen-brand">ATELIER</div><div class="screen-title">${esc(storyJson.title)}</div><div class="screen-hint">Appuyez sur OK</div></div>
+          <div class="device-controls">
+            <button id="wheelLeft" aria-label="Molette gauche">◀</button><button id="deviceOk" class="ok-button">OK</button><button id="wheelRight" aria-label="Molette droite">▶</button>
+            <button id="deviceHome" class="home-button">⌂ Maison</button><button id="devicePause" class="pause-button">Ⅱ Pause / Lecture</button>
+          </div>
+        </div>
+        <aside class="preview-side"><div class="preview-status" id="previewStatus">Prêt à démarrer</div><div class="preview-track" id="previewTrack"></div><div class="preview-diagnostics" id="previewDiagnostics"></div><p class="preview-help">Utilisez les commandes ou les flèches du clavier. Entrée = OK, Espace = pause, Échap = fermer.</p></aside>
+      </div>
+    </section>`;
+  document.body.append(overlay);
+  const stages=storyJson.stageNodes||[],actions=storyJson.actionNodes||[];
+  const byId=new Map(stages.map(s=>[s.uuid,s]));
+  const screen=overlay.querySelector("#deviceScreen"),status=overlay.querySelector("#previewStatus"),track=overlay.querySelector("#previewTrack");
+  const audio=new Audio();let current=stages.find(s=>s.type==="cover")||stages[0],selected=0,previousMenu=null,objectUrl=null,closed=false;
+  const actionFor=id=>actions.find(a=>a.id===id);
+  const optionStages=a=>(a?.options||[]).map(id=>byId.get(id)).filter(Boolean);
+  const menuAction=stage=>actions.find(a=>(a.options||[]).includes(stage.uuid)&&a.type==="menu.optionsaction");
+  const diagnostics=[];
+  const reachable=new Set(),visit=id=>{if(reachable.has(id))return;reachable.add(id);const s=byId.get(id);if(!s?.okTransition)return;const a=actionFor(s.okTransition.actionNode);for(const n of optionStages(a))visit(n.uuid)};
+  const cover=stages.find(s=>s.type==="cover");if(cover)visit(cover.uuid);
+  for(const s of stages.filter(s=>s.type==="story"))if(!reachable.has(s.uuid))diagnostics.push("Histoire inaccessible : "+(s.name||"sans titre"));
+  for(const s of stages)if(!s.name?.trim())diagnostics.push("Titre vide sur un écran.");
+  for(const s of stages)if(["cover","menu.questionstage","menu.optionstage","story"].includes(s.type)&&!s.audio)diagnostics.push("Son manquant : "+(s.name||s.type));
+  overlay.querySelector("#previewDiagnostics").innerHTML=diagnostics.length?'<strong>Points à vérifier</strong><ul>'+diagnostics.map(d=>'<li>'+esc(d)+'</li>').join("")+'</ul>':'<strong>Contrôle du parcours : aucun problème détecté.</strong>';
+  const getAsset=async name=>{if(!name)return null;const f=zip.file("assets/"+name);return f?await f.async("blob"):null};
+  async function playAsset(name){
+    if(!name)return;
+    try{const blob=await getAsset(name);if(!blob)return; if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(blob);audio.src=objectUrl;audio.currentTime=0;await audio.play();status.textContent="Lecture : "+(current?.name||"audio")}
+    catch{status.textContent="Audio prêt. Appuyez sur Lecture si le navigateur bloque le démarrage automatique."}
+  }
+  function show(){
+    if(closed)return;
+    const isCover=current.type==="cover",isStory=current.type==="story",isQuestion=current.type==="menu.questionstage";
+    const imageName=current.image;
+    screen.innerHTML=`<div class="screen-brand">ATELIER</div><div class="screen-content">${imageName?'<div class="screen-art" id="screenArt"></div>':''}<div class="screen-title">${esc(current.name||storyJson.title)}</div><div class="screen-hint">${isCover?'Accueil · OK pour commencer':isQuestion?'Choisissez un contenu':isStory?'Lecture en cours':'Tournez la molette puis OK'}</div></div><div class="screen-footer">${isStory?'▶ LECTURE':isCover?'MENU PRINCIPAL':isQuestion?'MENU':'◀  ●  ▶'}</div>`;
+    if(imageName)getAsset(imageName).then(blob=>{if(blob&&!closed&&current?.uuid===screen.dataset.stage){const u=URL.createObjectURL(blob);const art=screen.querySelector("#screenArt");if(art){art.style.backgroundImage='url("'+u+'")';art.dataset.url=u}}});
+    screen.dataset.stage=current.uuid;
+    status.textContent=(current.type||"Écran")+" · "+(current.name||"Sans titre");
+    track.textContent="Parcours : "+(isCover?"Couverture":isQuestion?"Choix vocal":isStory?"Histoire":current.name);
+    if(current.audio)playAsset(current.audio);else{audio.pause();status.textContent="Aucun son associé à cet écran."}
+  }
+  function currentOptions(){
+    const a=menuAction(current);return optionStages(a);
+  }
+  function move(delta){
+    if(current.type!=="menu.optionstage")return;
+    const opts=currentOptions();if(!opts.length)return;
+    const index=Math.max(0,opts.findIndex(s=>s.uuid===current.uuid));
+    const next=(index+delta+opts.length)%opts.length;current=opts[next];selected=next;show();
+  }
+  function ok(){
+    if(!current)return;
+    const tr=current.okTransition;if(!tr?.actionNode){status.textContent="Aucune action associée à OK.";return}
+    const a=actionFor(tr.actionNode);if(!a){status.textContent="Action introuvable dans story.json.";return}
+    const opts=optionStages(a);if(!opts.length){status.textContent="Cette action ne mène à aucun écran.";return}
+    const target=opts[Math.min(tr.optionIndex||0,opts.length-1)];
+    if(current.type==="menu.optionstage"&&target.type==="story"){previousMenu=current}
+    current=target;selected=0;show();
+  }
+  function home(){current=cover||stages[0];selected=0;previousMenu=null;audio.pause();show()}
+  function pause(){if(audio.paused){audio.play().catch(()=>status.textContent="Lecture audio bloquée par le navigateur.")}else audio.pause()}
+  audio.addEventListener("ended",()=>{if(current?.type==="story"&&current.okTransition){const tr=current.okTransition,a=actionFor(tr.actionNode),opts=optionStages(a);current=opts[Math.min(tr.optionIndex||0,opts.length-1)]||previousMenu||cover;show()}});
+  const close=()=>{closed=true;audio.pause();if(objectUrl)URL.revokeObjectURL(objectUrl);overlay.querySelectorAll("[data-url]").forEach(x=>URL.revokeObjectURL(x.dataset.url));overlay.remove();document.removeEventListener("keydown",keys)};
+  const keys=e=>{if(!document.querySelector("#previewOverlay"))return;if(e.key==="Escape"){close();return}if(e.key==="ArrowLeft"){e.preventDefault();move(-1)}if(e.key==="ArrowRight"){e.preventDefault();move(1)}if(e.key==="Enter"){e.preventDefault();ok()}if(e.code==="Space"){e.preventDefault();pause()}};
+  document.addEventListener("keydown",keys);
+  overlay.querySelector("#closePreview").addEventListener("click",close);
+  overlay.querySelector("#wheelLeft").addEventListener("click",()=>move(-1));
+  overlay.querySelector("#wheelRight").addEventListener("click",()=>move(1));
+  overlay.querySelector("#deviceOk").addEventListener("click",ok);
+  overlay.querySelector("#deviceHome").addEventListener("click",home);
+  overlay.querySelector("#devicePause").addEventListener("click",pause);
+  show();
 }
 function toast(msg){const t=document.querySelector("#toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),5000)}
 render();
