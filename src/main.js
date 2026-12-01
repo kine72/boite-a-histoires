@@ -38,7 +38,7 @@ function render(){
       <div class="export-actions"><button class="btn secondary" id="previewBtn">▶ Prévisualiser la boîte</button><button class="btn primary" id="exportBtn">Préparer et télécharger le pack ZIP <span>↗</span></button></div>
       <p class="privacy">Vos fichiers ne sont pas téléversés. L'export est généré dans la mémoire de votre navigateur.</p>
     </section>
-    <footer>ATELIER D'HISTOIRES <span>Version 0.1 · Lot 1</span></footer>
+    <footer>ATELIER D'HISTOIRES <span>Version 0.2 · Lot 2</span></footer>
   </main>
   <div id="toast" role="status" aria-live="polite"></div>`;
 
