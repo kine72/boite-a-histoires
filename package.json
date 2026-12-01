@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "jszip": "^3.10.1",
-    "lamejs": "^1.2.1"
+    "lamejs": "^1.2.1",
+    "@realtimex/piper-tts-web": "^1.1.0"
   },
   "devDependencies": {
     "vite": "^6.0.5"
