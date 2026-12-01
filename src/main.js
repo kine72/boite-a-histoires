@@ -4,7 +4,7 @@ import { synthesizePiper } from "./piper.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
-const state = { name:"", description:"", coverImage:null, coverAudio:null, ttsVoice:"fr_FR-siwis-medium", categories:[] };
+const state = { name:"", description:"", coverImage:null, coverAudio:null, ttsVoice:"fr_FR-siwis-medium", piperStatus:"Premier lancement : téléchargement du modèle vocal (environ 64 Mo). Il sera ensuite conservé sur cet appareil.", categories:[] };
 let audioContext;
 const uid = () => crypto.randomUUID();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -30,7 +30,7 @@ function render(){
     <section class="panel piper-panel">
       <div class="section-head"><span class="step">P</span><div><h3>Synthèse vocale Piper</h3><p>Voix française locale, sans compte ni service de synthèse en ligne.</p></div></div>
       <div class="piper-controls"><label>Voix française<select id="piperVoice"><option value="fr_FR-siwis-medium" ${state.ttsVoice==="fr_FR-siwis-medium"?"selected":""}>Siwis · voix féminine · qualité moyenne</option><option value="fr_FR-tom-medium" ${state.ttsVoice==="fr_FR-tom-medium"?"selected":""}>Tom · voix masculine · qualité moyenne</option></select></label><button class="btn secondary" id="piperTest">▶ Préparer et tester la voix</button></div>
-      <div class="piper-status" id="piperStatus">Premier lancement : téléchargement du modèle vocal (environ 64 Mo). Il sera ensuite conservé sur cet appareil.</div>
+      <div class="piper-status" id="piperStatus">${esc(state.piperStatus)}</div>
       <p class="privacy">Le texte reste dans votre navigateur. Après le premier téléchargement du modèle et des composants nécessaires, la synthèse peut fonctionner hors ligne.</p>
     </section>
     <section class="panel">
@@ -134,12 +134,12 @@ async function testPiperVoice(){
   const btn=document.querySelector("#piperTest"),status=document.querySelector("#piperStatus");
   btn.disabled=true;btn.textContent="Chargement de Piper…";
   try{
-    status.textContent="Chargement du modèle vocal. Le premier téléchargement peut prendre quelques minutes.";
+    state.piperStatus="Chargement du modèle vocal. Le premier téléchargement peut prendre quelques minutes.";status.textContent=state.piperStatus;
     const wav=await synthesizePiper("Bonjour ! Voici un essai de la voix française Piper.",{voiceId:state.ttsVoice,onProgress:p=>{if(p?.total)status.textContent="Téléchargement du modèle vocal : "+Math.round(p.loaded/p.total*100)+" %"}});
     const url=URL.createObjectURL(wav),audio=new Audio(url);
     audio.onended=()=>URL.revokeObjectURL(url);
     await audio.play();
-    status.textContent="Voix prête. Le modèle est conservé dans le stockage local de ce navigateur.";
+    state.piperStatus="Voix prête. Le modèle est conservé dans le stockage local de ce navigateur.";status.textContent=state.piperStatus;
   }catch(err){console.error(err);status.textContent="Erreur Piper : "+(err.message||"chargement ou synthèse impossible.");toast("Piper : "+(err.message||"erreur inconnue."))}
   finally{btn.disabled=false;btn.textContent="▶ Préparer et tester la voix"}
 }
@@ -156,13 +156,13 @@ async function generateTtsForButton(btn){
   const status=document.querySelector("#piperStatus"),old=btn.textContent;
   btn.disabled=true;btn.textContent="Génération…";
   try{
-    if(status)status.textContent="Piper prépare : "+text;
+    if(status){state.piperStatus="Piper prépare : "+text;status.textContent=state.piperStatus;}
     const wav=await synthesizePiper(text,{voiceId:state.ttsVoice,onProgress:p=>{if(status&&p?.total)status.textContent="Chargement du modèle : "+Math.round(p.loaded/p.total*100)+" %"}});
     assign(wav);
-    if(status)status.textContent="Voix générée. Le fichier sera converti en MP3 mono 44,1 kHz lors de l'export.";
+    if(status){state.piperStatus="Voix générée. Le fichier sera converti en MP3 mono 44,1 kHz lors de l'export.";status.textContent=state.piperStatus;}
     toast("Voix générée pour le "+label+".");
     render();
-  }catch(err){console.error(err);if(status)status.textContent="Erreur Piper : "+(err.message||"synthèse impossible.");toast("Piper : "+(err.message||"erreur inconnue."))}
+  }catch(err){console.error(err);if(status){state.piperStatus="Erreur Piper : "+(err.message||"synthèse impossible.");status.textContent=state.piperStatus;}toast("Piper : "+(err.message||"erreur inconnue."))}
   finally{if(btn.isConnected){btn.disabled=false;btn.textContent=old}}
 }
 
