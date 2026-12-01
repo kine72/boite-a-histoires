@@ -1,14 +1,15 @@
 import JSZip from "jszip";
 import lamejs from "lamejs";
+import { synthesizePiper } from "./piper.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
-const state = { name:"", description:"", coverImage:null, coverAudio:null, categories:[] };
+const state = { name:"", description:"", coverImage:null, coverAudio:null, ttsVoice:"fr_FR-siwis-medium", categories:[] };
 let audioContext;
 const uid = () => crypto.randomUUID();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fileLabel = f => f ? f.name : "Aucun fichier";
-const categoryTemplate = (name="Histoires", kind="story") => ({id:uid(),name,kind,image:null,titleAudio:null,menuAudio:null,items:[]});
+const fileLabel = f => f ? (f.name || "Audio généré par Piper") : "Aucun fichier";
+const categoryTemplate = (name="Histoires", kind="story") => ({id:uid(),name,kind,menuText:kind==="song"?"Choisis ta chanson":"Choisis ton histoire",image:null,titleAudio:null,menuAudio:null,items:[]});
 const itemTemplate = (kind="story") => ({id:uid(),kind,title:"",image:null,titleAudio:null,audio:null,trimStart:0,trimEnd:0});
 state.categories.push(categoryTemplate());
 
@@ -23,8 +24,14 @@ function render(){
         <label>Nom du pack *<input id="packName" value="${esc(state.name)}" placeholder="Ex. : Bluey"></label>
         <label>Description<textarea id="packDescription" rows="2" placeholder="Facultatif">${esc(state.description)}</textarea></label>
         <div class="upload"><label>Image de couverture *<input id="coverImage" type="file" accept="image/*"></label><small>Recadrage centré automatique en 320 × 240, couleur conservée.</small><div class="fileline">${fileLabel(state.coverImage?.file)}</div>${state.coverImage?.url ? `<img class="thumb" src="${state.coverImage.url}" alt="Couverture">` : ""}</div>
-        <div class="upload"><label>Son du titre du pack *<input id="coverAudio" type="file" accept="audio/*"></label><small>Converti en MP3 mono 44,1 kHz.</small><div class="fileline">${fileLabel(state.coverAudio)}</div></div>
+        <div class="upload"><label>Son du titre du pack *<input id="coverAudio" type="file" accept="audio/*"></label><small>Converti en MP3 mono 44,1 kHz.</small><div class="fileline">${fileLabel(state.coverAudio)}</div><button class="btn small tts-button" data-tts="cover">Générer la voix du titre avec Piper</button></div>
       </div>
+    </section>
+    <section class="panel piper-panel">
+      <div class="section-head"><span class="step">P</span><div><h3>Synthèse vocale Piper</h3><p>Voix française locale, sans compte ni service de synthèse en ligne.</p></div></div>
+      <div class="piper-controls"><label>Voix française<select id="piperVoice"><option value="fr_FR-siwis-medium" ${state.ttsVoice==="fr_FR-siwis-medium"?"selected":""}>Siwis · voix féminine · qualité moyenne</option><option value="fr_FR-tom-medium" ${state.ttsVoice==="fr_FR-tom-medium"?"selected":""}>Tom · voix masculine · qualité moyenne</option></select></label><button class="btn secondary" id="piperTest">▶ Préparer et tester la voix</button></div>
+      <div class="piper-status" id="piperStatus">Premier lancement : téléchargement du modèle vocal (environ 64 Mo). Il sera ensuite conservé sur cet appareil.</div>
+      <p class="privacy">Le texte reste dans votre navigateur. Après le premier téléchargement du modèle et des composants nécessaires, la synthèse peut fonctionner hors ligne.</p>
     </section>
     <section class="panel">
       <div class="section-head"><span class="step">02</span><div><h3>Catégories et contenus</h3><p>Une catégorie suffit ; plusieurs créent un menu de sélection.</p></div></div>
@@ -33,12 +40,12 @@ function render(){
     </section>
     <section class="panel export-panel">
       <div class="section-head"><span class="step">03</span><div><h3>Vérifier et exporter</h3><p>Création de l'archive STUdio sur cet appareil.</p></div></div>
-      <div class="notice"><strong>Traitement local</strong><br>Les images, les sons et l'aperçu sont traités dans votre navigateur. Rien n'est envoyé sur Internet. La synthèse vocale Piper sera ajoutée au lot 3.</div>
+      <div class="notice"><strong>Traitement local</strong><br>Les images, les sons et la synthèse sont traités dans votre navigateur. Aucun texte ni contenu de pack n'est envoyé à un service distant.</div>
       <div id="validation" class="validation"></div>
       <div class="export-actions"><button class="btn secondary" id="previewBtn">▶ Prévisualiser la boîte</button><button class="btn primary" id="exportBtn">Préparer et télécharger le pack ZIP <span>↗</span></button></div>
       <p class="privacy">Vos fichiers ne sont pas téléversés. L'export est généré dans la mémoire de votre navigateur.</p>
     </section>
-    <footer>ATELIER D'HISTOIRES <span>Version 0.2 · Lot 2</span></footer>
+    <footer>ATELIER D'HISTOIRES <span>Version 0.3 · Lot 3</span></footer>
   </main>
   <div id="toast" role="status" aria-live="polite"></div>`;
 
@@ -50,8 +57,8 @@ function categoryMarkup(cat,i){
   return `<article class="category" data-category="${cat.id}">
     <div class="category-head"><div><span class="eyebrow">CATÉGORIE ${String(i+1).padStart(2,"0")}</span><input class="category-name" data-field="name" value="${esc(cat.name)}" aria-label="Nom de catégorie"></div><div class="inline-actions"><button class="iconbtn" data-action="upcat" title="Monter" ${i===0?"disabled":""}>↑</button><button class="iconbtn" data-action="downcat" title="Descendre" ${i===state.categories.length-1?"disabled":""}>↓</button><button class="iconbtn danger" data-action="delcat" title="Supprimer">×</button></div></div>
     <div class="grid two cat-files">
-      ${state.categories.length>1 ? `<div class="upload"><label>Voix du titre de la catégorie *<input type="file" data-file="titleAudio" accept="audio/*"></label><small>Annonce le nom de la catégorie dans le menu.</small><div class="fileline">${fileLabel(cat.titleAudio)}</div></div>` : ""}
-      <div class="upload"><label>Son de menu natif *<input type="file" data-file="menuAudio" accept="audio/*"></label><small>« Choisis ton histoire » ou « Choisis ta chanson ».</small><div class="fileline">${fileLabel(cat.menuAudio)}</div></div>
+      ${state.categories.length>1 ? `<div class="upload"><label>Voix du titre de la catégorie *<input type="file" data-file="titleAudio" accept="audio/*"></label><small>Annonce le nom de la catégorie dans le menu.</small><div class="fileline">${fileLabel(cat.titleAudio)}</div><button class="btn small tts-button" data-tts="category-title" data-category="${cat.id}">Générer avec Piper</button></div>` : ""}
+      <div class="upload"><label>Son de menu natif *<input type="file" data-file="menuAudio" accept="audio/*"></label><small>Phrase prononcée avant le choix des titres.</small><div class="fileline">${fileLabel(cat.menuAudio)}</div><label class="tts-text-label">Texte à prononcer<input data-field="menuText" value="${esc(cat.menuText)}"></label><button class="btn small tts-button" data-tts="category-menu" data-category="${cat.id}">Générer le son du menu avec Piper</button></div>
       <div class="upload"><label>Image de catégorie (facultative)<input type="file" data-file="image" accept="image/*"></label><small>320 × 240, couleur conservée.</small><div class="fileline">${fileLabel(cat.image?.file)}</div>${cat.image?.url ? `<img class="thumb smallthumb" src="${cat.image.url}" alt="">` : ""}</div>
     </div>
     <div class="items-head"><h4>Contenus de cette catégorie</h4><button class="btn small secondary" data-action="additem">＋ Ajouter ${cat.kind==="song"?"une chanson":"une histoire"}</button></div>
@@ -63,7 +70,7 @@ function itemMarkup(cat,item,j){
   return `<div class="item" data-item="${item.id}">
     <div class="item-top"><span class="item-number">${String(j+1).padStart(2,"0")}</span><input data-field="title" value="${esc(item.title)}" placeholder="${cat.kind==="song"?"Titre de la chanson":"Titre de l'histoire"} *"><div class="inline-actions"><button class="iconbtn" data-action="upitem" title="Monter" ${j===0?"disabled":""}>↑</button><button class="iconbtn" data-action="downitem" title="Descendre" ${j===cat.items.length-1?"disabled":""}>↓</button><button class="iconbtn danger" data-action="delitem" title="Supprimer">×</button></div></div>
     <div class="grid two item-files">
-      <div class="upload"><label>Voix du titre *<input type="file" data-file="titleAudio" accept="audio/*"></label><small>Fichier audio du titre (Piper sera ajouté au lot 3).</small><div class="fileline">${fileLabel(item.titleAudio)}</div></div>
+      <div class="upload"><label>Voix du titre *<input type="file" data-file="titleAudio" accept="audio/*"></label><small>Import d'un fichier audio ou génération depuis le titre.</small><div class="fileline">${fileLabel(item.titleAudio)}</div><button class="btn small tts-button" data-tts="item-title" data-category="${cat.id}" data-item="${item.id}">Générer avec Piper</button></div>
       <div class="upload"><label>Image *<input type="file" data-file="image" accept="image/*"></label><small>Conversion automatique en 320 × 240 RGB.</small><div class="fileline">${fileLabel(item.image?.file)}</div>${item.image?.url ? `<img class="thumb smallthumb" src="${item.image.url}" alt="">` : ""}</div>
       <div class="upload audio-upload"><label>Audio du contenu *<input type="file" data-file="audio" accept="audio/*"></label><small>MP3, WAV ou autre format décodable par le navigateur.</small><div class="fileline">${fileLabel(item.audio?.file)}</div>
         ${item.audio ? `<audio controls src="${item.audio.url}"></audio><div class="trim"><label>Coupe début (s)<input type="number" min="0" step="0.1" data-field="trimStart" value="${item.trimStart}"></label><label>Coupe fin (s)<input type="number" min="0" step="0.1" data-field="trimEnd" value="${item.trimEnd}"></label></div>` : ""}
@@ -77,10 +84,14 @@ function bind(){
   document.querySelector("#packDescription").addEventListener("input",e=>state.description=e.target.value);
   document.querySelector("#coverImage").addEventListener("change",async e=>{if(e.target.files[0]){state.coverImage=await loadImage(e.target.files[0]);render()}});
   document.querySelector("#coverAudio").addEventListener("change",e=>{state.coverAudio=e.target.files[0]||null;render()});
+  document.querySelector("#piperVoice").addEventListener("change",e=>{state.ttsVoice=e.target.value});
+  document.querySelector("#piperTest").addEventListener("click",testPiperVoice);
   document.querySelector("#addCategory").addEventListener("click",()=>{state.categories.push(categoryTemplate(state.categories.length===1?"Chansons":"Nouvelle catégorie", "song"));render()});
   document.querySelectorAll(".category").forEach(el=>{
     const cat=state.categories.find(c=>c.id===el.dataset.category);
     el.querySelector('[data-field="name"]').addEventListener("input",e=>{cat.name=e.target.value;updateValidation()});
+    const menuText=el.querySelector('[data-field="menuText"]');
+    if(menuText)menuText.addEventListener("input",e=>{cat.menuText=e.target.value});
     el.querySelectorAll("[data-file]").forEach(input=>input.addEventListener("change",async e=>{
       const key=input.dataset.file, f=e.target.files[0]; if(!f)return;
       cat[key]=key==="image"?await loadImage(f):f; render();
@@ -115,6 +126,44 @@ function bind(){
   });
   document.querySelector("#exportBtn").addEventListener("click",exportPack);
   document.querySelector("#previewBtn").addEventListener("click",previewPack);
+  document.querySelectorAll("[data-tts]").forEach(btn=>btn.addEventListener("click",()=>generateTtsForButton(btn)));
+}
+
+
+async function testPiperVoice(){
+  const btn=document.querySelector("#piperTest"),status=document.querySelector("#piperStatus");
+  btn.disabled=true;btn.textContent="Chargement de Piper…";
+  try{
+    status.textContent="Chargement du modèle vocal. Le premier téléchargement peut prendre quelques minutes.";
+    const wav=await synthesizePiper("Bonjour ! Voici un essai de la voix française Piper.",{voiceId:state.ttsVoice,onProgress:p=>{if(p?.total)status.textContent="Téléchargement du modèle vocal : "+Math.round(p.loaded/p.total*100)+" %"}});
+    const url=URL.createObjectURL(wav),audio=new Audio(url);
+    audio.onended=()=>URL.revokeObjectURL(url);
+    await audio.play();
+    status.textContent="Voix prête. Le modèle est conservé dans le stockage local de ce navigateur.";
+  }catch(err){console.error(err);status.textContent="Erreur Piper : "+(err.message||"chargement ou synthèse impossible.");toast("Piper : "+(err.message||"erreur inconnue."))}
+  finally{btn.disabled=false;btn.textContent="▶ Préparer et tester la voix"}
+}
+
+async function generateTtsForButton(btn){
+  const type=btn.dataset.tts,cat=state.categories.find(c=>c.id===btn.dataset.category);
+  const item=cat?.items.find(i=>i.id===btn.dataset.item);
+  let text="",assign=null,label="";
+  if(type==="cover"){text=state.name;assign=blob=>state.coverAudio=blob;label="titre du pack"}
+  if(type==="category-title"&&cat){text=cat.name;assign=blob=>cat.titleAudio=blob;label="titre de catégorie"}
+  if(type==="category-menu"&&cat){text=cat.menuText;assign=blob=>cat.menuAudio=blob;label="son du menu"}
+  if(type==="item-title"&&item){text=item.title;assign=blob=>item.titleAudio=blob;label="titre du contenu"}
+  if(!text?.trim()){toast("Saisissez d'abord le texte à prononcer.");return}
+  const status=document.querySelector("#piperStatus"),old=btn.textContent;
+  btn.disabled=true;btn.textContent="Génération…";
+  try{
+    if(status)status.textContent="Piper prépare : "+text;
+    const wav=await synthesizePiper(text,{voiceId:state.ttsVoice,onProgress:p=>{if(status&&p?.total)status.textContent="Chargement du modèle : "+Math.round(p.loaded/p.total*100)+" %"}});
+    assign(wav);
+    if(status)status.textContent="Voix générée. Le fichier sera converti en MP3 mono 44,1 kHz lors de l'export.";
+    toast("Voix générée pour le "+label+".");
+    render();
+  }catch(err){console.error(err);if(status)status.textContent="Erreur Piper : "+(err.message||"synthèse impossible.");toast("Piper : "+(err.message||"erreur inconnue."))}
+  finally{if(btn.isConnected){btn.disabled=false;btn.textContent=old}}
 }
 
 async function loadImage(file){
