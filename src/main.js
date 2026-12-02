@@ -18,6 +18,11 @@ function render(){
   <header class="topbar"><div class="brandmark">A</div><div><div class="eyebrow">ATELIER LOCAL</div><h1>Atelier d'histoires</h1></div><div class="topnote">Création privée · aucun envoi de fichiers</div></header>
   <main>
     <section class="intro"><div><p class="eyebrow">ÉDITEUR DE PACKS AUDIO</p><h2>Composez votre pack,<br><em>à votre rythme.</em></h2><p class="muted">Les images et les sons sont préparés directement dans votre navigateur.</p></div><div class="intro-stamp">STUdio<br><small>EXPORT ZIP</small></div></section>
+    <section class="panel import-panel">
+      <div class="section-head"><span class="step">ZIP</span><div><h3>Modifier un pack existant</h3><p>Ouvrir un pack ZIP pour retrouver ses histoires dans l'éditeur.</p></div></div>
+      <div class="import-actions"><button class="btn secondary" id="importPackBtn" type="button">📦 Ouvrir un pack ZIP</button><span class="import-status" id="importStatus">Le pack original ne sera jamais modifié.</span></div>
+      <input id="importPackFile" type="file" accept=".zip,application/zip" hidden>
+    </section>
     <section class="panel">
       <div class="section-head"><span class="step">01</span><div><h3>Le pack</h3><p>Informations générales et écran d'accueil</p></div></div>
       <div class="grid two">
@@ -53,6 +58,63 @@ function render(){
   updateValidation();
 }
 
+async function importPack(file){
+  const status=document.querySelector("#importStatus");
+  const hasDraft=state.name.trim()||state.coverImage||state.coverAudio||state.categories.some(c=>c.items.length);
+  if(hasDraft&&!confirm("Ouvrir ce pack remplacera le contenu actuellement présent dans l'éditeur. Continuer ?"))return;
+  try{
+    status.textContent="Lecture et analyse du pack ZIP…";
+    const zip=await JSZip.loadAsync(file);
+    const storyEntry=zip.file("story.json");
+    if(!storyEntry)throw new Error("Ce ZIP ne contient pas de story.json. Il ne semble pas s'agir d'un pack STUdio.");
+    const storyJson=JSON.parse(await storyEntry.async("string"));
+    if(!Array.isArray(storyJson.stageNodes)||!Array.isArray(storyJson.actionNodes))throw new Error("Le fichier story.json ne contient pas la structure de pack attendue.");
+    const stages=storyJson.stageNodes,actions=storyJson.actionNodes;
+    const byId=new Map(stages.map(stage=>[stage.uuid,stage]));
+    const assetBlob=async name=>{if(!name)return null;const entry=zip.file("assets/"+name);return entry?await entry.async("blob"):null};
+    const asFile=async(name,fallbackName,type)=>{
+      const blob=await assetBlob(name);if(!blob)return null;
+      const filename=String(name||fallbackName).split("/").pop()||fallbackName;
+      return new File([blob],filename,{type:blob.type||type||"application/octet-stream"});
+    };
+    const asImage=async name=>{
+      let blob=await assetBlob(name),filename=name;
+      if(!blob){const thumb=zip.file("thumbnail.png");if(thumb){blob=await thumb.async("blob");filename="thumbnail.png"}}
+      if(!blob)return null;
+      const imageFile=new File([blob],String(filename||"couverture.png").split("/").pop(),{type:blob.type||"image/png"});
+      return {file:imageFile,blob,url:URL.createObjectURL(blob)};
+    };
+    const cover=stages.find(stage=>stage.type==="cover");
+    if(!cover)throw new Error("Aucun écran de couverture n'a été trouvé dans ce pack.");
+    const question=stages.find(stage=>stage.type==="menu.questionstage");
+    const options=stages.filter(stage=>stage.type==="menu.optionstage");
+    const coverImage=await asImage(cover.image),coverAudio=await asFile(cover.audio,"titre-pack.mp3","audio/mpeg");
+    const groups=new Map();
+    for(const option of options){
+      const groupKey=option.groupId||"default";
+      if(!groups.has(groupKey))groups.set(groupKey,{id:groupKey==="default"?uid():groupKey,name:"Catégorie "+(groups.size+1),kind:"story",menuText:"Choisis ton histoire",image:null,titleAudio:null,menuAudio:null,items:[]});
+      const linkedAction=actions.find(actionNode=>actionNode.id===option.okTransition?.actionNode);
+      const targetId=linkedAction?.options?.[option.okTransition?.optionIndex||0];
+      const story=byId.get(targetId)||stages.find(stage=>stage.type==="story"&&stage.name===option.name);
+      groups.get(groupKey).items.push({id:uid(),kind:"story",title:option.name||"Sans titre",image:await asImage(option.image),titleAudio:await asFile(option.audio,"titre.mp3","audio/mpeg"),audio:story?await asFile(story.audio,"histoire.mp3","audio/mpeg"):null,trimStart:0,trimEnd:0});
+    }
+    const categories=[...groups.values()];
+    if(!categories.length)categories.push({id:uid(),name:"Histoires",kind:"story",menuText:"Choisis ton histoire",image:null,titleAudio:null,menuAudio:null,items:[]});
+    categories[0].menuAudio=await asFile(question?.audio,"annonce.mp3","audio/mpeg");
+    state.name=storyJson.title||file.name.replace(/\.zip$/i,"");
+    state.description=storyJson.description||"";
+    state.coverImage=coverImage;state.coverAudio=coverAudio;state.categories=categories;
+    render();
+    const itemCount=categories.reduce((total,category)=>total+category.items.length,0);
+    status.textContent="Pack ouvert : "+itemCount+" contenu(s) récupéré(s). Le ZIP original est intact.";
+    toast("Pack ZIP chargé dans l'éditeur.");
+  }catch(error){
+    console.error("Import du pack ZIP :",error);
+    status.textContent="Import impossible : "+(error.message||"fichier illisible.");
+    toast("Import impossible : "+(error.message||"fichier illisible."));
+  }
+}
+
 function categoryMarkup(cat,i){
   return `<article class="category" data-category="${cat.id}">
     <div class="category-head"><div><span class="eyebrow">CATÉGORIE ${String(i+1).padStart(2,"0")}</span><input class="category-name" data-field="name" value="${esc(cat.name)}" aria-label="Nom de catégorie"></div><div class="inline-actions"><button class="iconbtn" data-action="upcat" title="Monter" ${i===0?"disabled":""}>↑</button><button class="iconbtn" data-action="downcat" title="Descendre" ${i===state.categories.length-1?"disabled":""}>↓</button><button class="iconbtn danger" data-action="delcat" title="Supprimer">×</button></div></div>
@@ -78,6 +140,13 @@ function itemMarkup(cat,item,j){
 }
 
 function bind(){
+  const importInput=document.querySelector("#importPackFile");
+  document.querySelector("#importPackBtn").addEventListener("click",()=>importInput.click());
+  importInput.addEventListener("change",async e=>{
+    const file=e.target.files?.[0];
+    if(file)await importPack(file);
+    e.target.value="";
+  });
   document.querySelector("#packName").addEventListener("input",e=>{state.name=e.target.value;updateValidation()});
   document.querySelector("#packDescription").addEventListener("input",e=>state.description=e.target.value);
   document.querySelector("#coverImage").addEventListener("change",async e=>{if(e.target.files[0]){state.coverImage=await loadImage(e.target.files[0]);render()}});
