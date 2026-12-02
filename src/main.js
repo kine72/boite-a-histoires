@@ -84,7 +84,7 @@ function bind(){
   document.querySelector("#coverAudio").addEventListener("change",e=>{state.coverAudio=e.target.files[0]||null;render()});
   document.querySelector("#piperVoice").addEventListener("change",e=>{state.ttsVoice=e.target.value});
   document.querySelector("#piperTest").addEventListener("click",testPiperVoice);
-  document.querySelector("#addCategory").addEventListener("click",()=>{state.categories.push(categoryTemplate(state.categories.length===1?"Chansons":"Nouvelle catégorie", "song"));render()});
+  document.querySelector("#addCategory").addEventListener("click",()=>{if(state.categories.length===1&&state.categories[0].menuText==="Choisis ton histoire")state.categories[0].menuText="Choisis ton histoire ou ta chanson";state.categories.push(categoryTemplate(state.categories.length===1?"Chansons":"Nouvelle catégorie", "song"));render()});
   document.querySelectorAll(".category").forEach(el=>{
     const cat=state.categories.find(c=>c.id===el.dataset.category);
     el.querySelector('[data-field="name"]').addEventListener("input",e=>{cat.name=e.target.value;updateValidation()});
