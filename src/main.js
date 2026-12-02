@@ -34,7 +34,7 @@ function render(){
       <p class="privacy">Le texte reste dans votre navigateur. Après le premier téléchargement du modèle et des composants nécessaires, la synthèse peut fonctionner hors ligne.</p>
     </section>
     <section class="panel">
-      <div class="section-head"><span class="step">02</span><div><h3>Catégories et contenus</h3><p>Une catégorie suffit ; plusieurs créent un menu de sélection.</p></div></div>
+      <div class="section-head"><span class="step">02</span><div><h3>Catégories et contenus</h3><p>Les catégories servent à organiser la création. Dans la boîte, tous les titres apparaissent dans une seule liste.</p></div></div>
       <div id="categories">${state.categories.map((cat,i)=>categoryMarkup(cat,i)).join("")}</div>
       <button class="btn secondary" id="addCategory">＋ Ajouter une catégorie</button>
     </section>
@@ -57,9 +57,7 @@ function categoryMarkup(cat,i){
   return `<article class="category" data-category="${cat.id}">
     <div class="category-head"><div><span class="eyebrow">CATÉGORIE ${String(i+1).padStart(2,"0")}</span><input class="category-name" data-field="name" value="${esc(cat.name)}" aria-label="Nom de catégorie"></div><div class="inline-actions"><button class="iconbtn" data-action="upcat" title="Monter" ${i===0?"disabled":""}>↑</button><button class="iconbtn" data-action="downcat" title="Descendre" ${i===state.categories.length-1?"disabled":""}>↓</button><button class="iconbtn danger" data-action="delcat" title="Supprimer">×</button></div></div>
     <div class="grid two cat-files">
-      ${state.categories.length>1 ? `<div class="upload"><label>Voix du titre de la catégorie *<input type="file" data-file="titleAudio" accept="audio/*"></label><small>Annonce le nom de la catégorie dans le menu.</small><div class="fileline">${fileLabel(cat.titleAudio)}</div><button class="btn small tts-button" data-tts="category-title" data-category="${cat.id}">Générer avec Piper</button></div>` : ""}
-      <div class="upload"><label>Son de menu natif *<input type="file" data-file="menuAudio" accept="audio/*"></label><small>Phrase prononcée avant le choix des titres.</small><div class="fileline">${fileLabel(cat.menuAudio)}</div><label class="tts-text-label">Texte à prononcer<input data-field="menuText" value="${esc(cat.menuText)}"></label><button class="btn small tts-button" data-tts="category-menu" data-category="${cat.id}">Générer le son du menu avec Piper</button></div>
-      <div class="upload"><label>Image de catégorie (facultative)<input type="file" data-file="image" accept="image/*"></label><small>320 × 240, couleur conservée.</small><div class="fileline">${fileLabel(cat.image?.file)}</div>${cat.image?.url ? `<img class="thumb smallthumb" src="${cat.image.url}" alt="">` : ""}</div>
+      ${i===0 ? `<div class="upload"><label>Annonce vocale avant la liste *<input type="file" data-file="menuAudio" accept="audio/*"></label><small>Ex. « Choisis ton histoire ou ta chanson ». Cette annonce est lue une seule fois après l'accueil, puis la liste des titres s'affiche automatiquement.</small><div class="fileline">${fileLabel(cat.menuAudio)}</div><label class="tts-text-label">Texte à prononcer<input data-field="menuText" value="${esc(cat.menuText)}"></label><button class="btn small tts-button" data-tts="category-menu" data-category="${cat.id}">Générer l'annonce avec Piper</button></div>` : `<div class="upload"><small>Les contenus de cette catégorie seront intégrés à la liste commune. Aucun écran de catégorie ne sera affiché.</small></div>`}
     </div>
     <div class="items-head"><h4>Contenus de cette catégorie</h4><button class="btn small secondary" data-action="additem">＋ Ajouter ${cat.kind==="song"?"une chanson":"une histoire"}</button></div>
     <div class="items">${cat.items.map((item,j)=>itemMarkup(cat,item,j)).join("")}</div>
@@ -188,8 +186,8 @@ function validate(){
   state.categories.forEach((c,i)=>{
     const label=c.name.trim()||`Catégorie ${i+1}`;
     if(!c.name.trim())errors.push(`Nom manquant : ${label}.`);
-    if(!c.menuAudio)errors.push(`Son de menu manquant : ${label}.`);
-    if(state.categories.length>1&&!c.titleAudio)errors.push(`Voix du titre de catégorie manquante : ${label}.`);
+    if(i===0&&!c.menuAudio)errors.push("Ajoutez l’annonce vocale qui précède la liste des titres.");
+
     if(!c.items.length)errors.push(`Ajoutez au moins un contenu dans « ${label} ».`);
     c.items.forEach((it,j)=>{
       const n=it.title.trim()||`contenu ${j+1}`;
@@ -256,52 +254,30 @@ async function preparePack(){
   const imageAsset=async img=>{if(!img)return null;return await addAsset(zip,img.blob,".png")};
   const audioAsset=async (file,a=0,b=0)=>{if(!file)return null;return await addAsset(zip,await encodeMp3(file,a,b),".mp3")};
   const coverImg=await imageAsset(state.coverImage),coverSound=await audioAsset(state.coverAudio);
-  const stages=[],actions=[],categoryMenus=[];
+  const stages=[],actions=[],allEntries=[];
   for(let ci=0;ci<state.categories.length;ci++){
     const cat=state.categories[ci],group=cat.id;
-    const catImg=await imageAsset(cat.image);
-    const catTitle=state.categories.length>1?await audioAsset(cat.titleAudio):null;
-    const prompt=await audioAsset(cat.menuAudio);
-    const entries=[];
     for(let ii=0;ii<cat.items.length;ii++){
       const it=cat.items[ii];
-      entries.push({item:it,image:await imageAsset(it.image),titleAudio:await audioAsset(it.titleAudio),audio:await audioAsset(it.audio.file,it.trimStart,it.trimEnd)});
+      allEntries.push({item:it,group,image:await imageAsset(it.image),titleAudio:await audioAsset(it.titleAudio),audio:await audioAsset(it.audio.file,it.trimStart,it.trimEnd)});
     }
-    categoryMenus.push({cat,group,catImg,catTitle,prompt,entries});
   }
   const cover=stage({name:"Couverture",type:"cover",image:coverImg,audio:coverSound,controls:controls(true,true,false,false,false),squareOne:true,x:0,y:0});
-  stages.push(cover);
-  if(categoryMenus.length===1){
-    const m=categoryMenus[0];
-    const q=stage({name:"Question",type:"menu.questionstage",audio:m.prompt,controls:controls(false,false,false,false,true),groupId:m.group,x:1,y:0});
-    const options=m.entries.map((e,i)=>stage({name:e.item.title,type:"menu.optionstage",image:e.image,audio:e.titleAudio,controls:controls(true,true,true,false,false),home:null,groupId:m.group,x:i,y:1}));
-    const storyStages=m.entries.map((e,i)=>stage({name:e.item.title,type:"story",audio:e.audio,controls:controls(false,false,true,true,true),groupId:m.group,x:i,y:2}));
-    const choose=action("Choix des contenus","menu.optionsaction",options,m.group);
-    const question=action("Question","menu.questionaction",[q],m.group);
-    actions.push(question,choose);
-    cover.okTransition=transition(question);
-    q.okTransition=transition(choose);
-    options.forEach((s,i)=>s.okTransition=transition(actionForStory(i)));
-    function actionForStory(i){const a=action("Lecture : "+m.entries[i].item.title,"story.storyaction",[storyStages[i]],m.group);actions.push(a);return a}
-    storyStages.forEach((s,i)=>s.okTransition=transition(choose,i));
-    stages.push(q,...options,...storyStages);
-  }else{
-    const catStages=categoryMenus.map((m,i)=>stage({name:m.cat.name,type:"menu.optionstage",image:m.catImg,audio:m.catTitle,controls:controls(true,true,true,false,false),x:i,y:0}));
-    const catAction=action("Choix de la catégorie","menu.optionsaction",catStages,"categories");
-    cover.okTransition=transition(catAction);actions.push(catAction);
-    for(const m of categoryMenus){
-      const q=stage({name:"Question : "+m.cat.name,type:"menu.questionstage",audio:m.prompt,controls:controls(false,false,false,false,true),groupId:m.group,x:0,y:1});
-      const opts=m.entries.map((e,i)=>stage({name:e.item.title,type:"menu.optionstage",image:e.image,audio:e.titleAudio,controls:controls(true,true,true,false,false),groupId:m.group,x:i,y:2}));
-      const stories=m.entries.map((e,i)=>stage({name:e.item.title,type:"story",audio:e.audio,controls:controls(false,false,true,true,true),groupId:m.group,x:i,y:3}));
-      const qAction=action("Question : "+m.cat.name,"menu.questionaction",[q],m.group);
-      const choose=action("Choix : "+m.cat.name,"menu.optionsaction",opts,m.group);
-      actions.push(qAction,choose);catStages[categoryMenus.indexOf(m)].okTransition=transition(qAction);q.okTransition=transition(choose);
-      opts.forEach((s,i)=>{const a=action("Lecture : "+m.entries[i].item.title,"story.storyaction",[stories[i]],m.group);actions.push(a);s.okTransition=transition(a)});
-      stories.forEach((s,i)=>s.okTransition=transition(choose,i));
-      stages.push(q,...opts,...stories);
-    }
-    stages.push(...catStages);
-  }
+  const prompt=await audioAsset(state.categories[0].menuAudio);
+  const q=stage({name:"Annonce",type:"menu.questionstage",audio:prompt,controls:controls(false,false,false,false,true),x:1,y:0});
+  const options=allEntries.map((e,i)=>stage({name:e.item.title,type:"menu.optionstage",image:e.image,audio:e.titleAudio,controls:controls(true,true,true,false,false),groupId:e.group,x:i,y:1}));
+  const stories=allEntries.map((e,i)=>stage({name:e.item.title,type:"story",audio:e.audio,controls:controls(false,false,true,true,true),groupId:e.group,x:i,y:2}));
+  const choose=action("Choix des contenus","menu.optionsaction",options);
+  const question=action("Annonce avant la liste","menu.questionaction",[q]);
+  actions.push(question,choose);
+  cover.okTransition=transition(question);
+  q.okTransition=transition(choose);
+  options.forEach((s,i)=>{
+    const a=action("Lecture : "+allEntries[i].item.title,"story.storyaction",[stories[i]],allEntries[i].group);
+    actions.push(a);s.okTransition=transition(a);
+  });
+  stories.forEach((s,i)=>s.okTransition=transition(choose,i));
+  stages.push(cover,q,...options,...stories);
   const cleanStages=stages.map(s=>({uuid:s.uuid,name:s.name,type:s.type,groupId:s.groupId,position:s.position,...(s.squareOne?{squareOne:true}:{}),image:s.image,audio:s.audio,okTransition:s.okTransition,homeTransition:s.homeTransition,controlSettings:s.controlSettings}));
   const storyJson={format:"v1",title:state.name.trim(),...(state.description.trim()?{description:state.description.trim()}:{}),version:1,nightModeAvailable:false,stageNodes:cleanStages,actionNodes:actions};
   zip.file("story.json",JSON.stringify(storyJson,null,2));
@@ -370,11 +346,11 @@ function openPreview(storyJson,zip){
     if(closed)return;
     const isCover=current.type==="cover",isStory=current.type==="story",isQuestion=current.type==="menu.questionstage";
     const imageName=current.image;
-    screen.innerHTML=`<div class="screen-brand">ATELIER</div><div class="screen-content">${imageName?'<div class="screen-art" id="screenArt"></div>':''}<div class="screen-title">${esc(current.name||storyJson.title)}</div><div class="screen-hint">${isCover?'Accueil · OK pour commencer':isQuestion?'Choisissez un contenu':isStory?'Lecture en cours':'Tournez la molette puis OK'}</div></div><div class="screen-footer">${isStory?'▶ LECTURE':isCover?'MENU PRINCIPAL':isQuestion?'MENU':'◀  ●  ▶'}</div>`;
+    screen.innerHTML=`<div class="screen-brand">ATELIER</div><div class="screen-content">${imageName?'<div class="screen-art" id="screenArt"></div>':''}<div class="screen-title">${esc(current.name||storyJson.title)}</div><div class="screen-hint">${isCover?'Accueil · OK pour commencer':isQuestion?'Annonce vocale avant la liste':isStory?'Lecture en cours':'Tournez la molette puis OK'}</div></div><div class="screen-footer">${isStory?'▶ LECTURE':isCover?'MENU PRINCIPAL':isQuestion?'MENU':'◀  ●  ▶'}</div>`;
     if(imageName)getAsset(imageName).then(blob=>{if(blob&&!closed&&current?.uuid===screen.dataset.stage){const u=URL.createObjectURL(blob);const art=screen.querySelector("#screenArt");if(art){art.style.backgroundImage='url("'+u+'")';art.dataset.url=u}}});
     screen.dataset.stage=current.uuid;
     status.textContent=(current.type||"Écran")+" · "+(current.name||"Sans titre");
-    track.textContent="Parcours : "+(isCover?"Couverture":isQuestion?"Choix vocal":isStory?"Histoire":current.name);
+    track.textContent="Parcours : "+(isCover?"Couverture":isQuestion?"Annonce vocale":isStory?"Histoire":current.name);
     if(current.audio)playAsset(current.audio);else{audio.pause();status.textContent="Aucun son associé à cet écran."}
   }
   function currentOptions(){
@@ -397,7 +373,7 @@ function openPreview(storyJson,zip){
   }
   function home(){current=cover||stages[0];selected=0;previousMenu=null;audio.pause();show()}
   function pause(){if(audio.paused){audio.play().catch(()=>status.textContent="Lecture audio bloquée par le navigateur.")}else audio.pause()}
-  audio.addEventListener("ended",()=>{if(current?.type==="story"&&current.okTransition){const tr=current.okTransition,a=actionFor(tr.actionNode),opts=optionStages(a);current=opts[Math.min(tr.optionIndex||0,opts.length-1)]||previousMenu||cover;show()}});
+  audio.addEventListener("ended",()=>{if(current?.type==="menu.questionstage"&&current.okTransition){ok();return}if(current?.type==="story"&&current.okTransition){const tr=current.okTransition,a=actionFor(tr.actionNode),opts=optionStages(a);current=opts[Math.min(tr.optionIndex||0,opts.length-1)]||previousMenu||cover;show()}});
   const close=()=>{closed=true;audio.pause();if(objectUrl)URL.revokeObjectURL(objectUrl);overlay.querySelectorAll("[data-url]").forEach(x=>URL.revokeObjectURL(x.dataset.url));overlay.remove();document.removeEventListener("keydown",keys)};
   const keys=e=>{if(!document.querySelector("#previewOverlay"))return;if(e.key==="Escape"){close();return}if(e.key==="ArrowLeft"){e.preventDefault();move(-1)}if(e.key==="ArrowRight"){e.preventDefault();move(1)}if(e.key==="Enter"){e.preventDefault();ok()}if(e.code==="Space"){e.preventDefault();pause()}};
   document.addEventListener("keydown",keys);
