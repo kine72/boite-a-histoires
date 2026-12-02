@@ -106,7 +106,8 @@ async function importPack(file){
     state.coverImage=coverImage;state.coverAudio=coverAudio;state.categories=categories;
     render();
     const itemCount=categories.reduce((total,category)=>total+category.items.length,0);
-    status.textContent="Pack ouvert : "+itemCount+" contenu(s) récupéré(s). Le ZIP original est intact.";
+    const refreshedStatus=document.querySelector("#importStatus");
+    if(refreshedStatus)refreshedStatus.textContent="Pack ouvert : "+itemCount+" contenu(s) récupéré(s). Les catégories ont été reconstituées automatiquement. Le ZIP original est intact.";
     toast("Pack ZIP chargé dans l'éditeur.");
   }catch(error){
     console.error("Import du pack ZIP :",error);
