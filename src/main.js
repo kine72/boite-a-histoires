@@ -68,7 +68,7 @@ function itemMarkup(cat,item,j){
   return `<div class="item" data-item="${item.id}">
     <div class="item-top"><span class="item-number">${String(j+1).padStart(2,"0")}</span><input data-field="title" value="${esc(item.title)}" placeholder="${cat.kind==="song"?"Titre de la chanson":"Titre de l'histoire"} *"><div class="inline-actions"><button class="iconbtn" data-action="upitem" title="Monter" ${j===0?"disabled":""}>↑</button><button class="iconbtn" data-action="downitem" title="Descendre" ${j===cat.items.length-1?"disabled":""}>↓</button><button class="iconbtn danger" data-action="delitem" title="Supprimer">×</button></div></div>
     <div class="grid two item-files">
-      <div class="upload"><label>Voix du titre *<input type="file" data-file="titleAudio" accept="audio/*"></label><small>Import d'un fichier audio ou génération depuis le titre.</small><div class="fileline">${fileLabel(item.titleAudio)}</div><button class="btn small tts-button" data-tts="item-title" data-category="${cat.id}" data-item="${item.id}">Générer avec Piper</button></div>
+      <div class="upload"><strong>Voix automatique du titre</strong><small>Le texte saisi juste au-dessus sera prononcé par la voix Piper sélectionnée.</small><button class="btn primary tts-button" data-tts="item-title" data-category="${cat.id}" data-item="${item.id}" type="button">✦ Générer « ${esc(item.title||"le titre")} » avec Piper</button><div class="fileline">${item.titleAudio ? "✓ Voix du titre prête : "+esc(fileLabel(item.titleAudio)) : "Aucune voix générée."}</div><label class="manual-audio">Ou importer un enregistrement existant<input type="file" data-file="titleAudio" accept="audio/*"></label></div>
       <div class="upload"><label>Image *<input type="file" data-file="image" accept="image/*"></label><small>Conversion automatique en 320 × 240 RGB.</small><div class="fileline">${fileLabel(item.image?.file)}</div>${item.image?.url ? `<img class="thumb smallthumb" src="${item.image.url}" alt="">` : ""}</div>
       <div class="upload audio-upload"><label>Audio du contenu *<input type="file" data-file="audio" accept="audio/*"></label><small>MP3, WAV ou autre format décodable par le navigateur.</small><div class="fileline">${fileLabel(item.audio?.file)}</div>
         ${item.audio ? `<audio controls src="${item.audio.url}"></audio><div class="trim"><label>Coupe début (s)<input type="number" min="0" step="0.1" data-field="trimStart" value="${item.trimStart}"></label><label>Coupe fin (s)<input type="number" min="0" step="0.1" data-field="trimEnd" value="${item.trimEnd}"></label></div>` : ""}
@@ -143,7 +143,8 @@ async function testPiperVoice(){
 }
 
 async function generateTtsForButton(btn){
-  const type=btn.dataset.tts,cat=state.categories.find(c=>c.id===btn.dataset.category);
+  const type=btn.dataset.tts;
+  const cat=state.categories.find(c=>c.id===btn.dataset.category);
   const item=cat?.items.find(i=>i.id===btn.dataset.item);
   let text="",assign=null,label="";
   if(type==="cover"){text=state.name;assign=blob=>state.coverAudio=blob;label="titre du pack"}
