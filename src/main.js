@@ -21,10 +21,10 @@ function render(){
     <section class="panel">
       <div class="section-head"><span class="step">01</span><div><h3>Le pack</h3><p>Informations générales et écran d'accueil</p></div></div>
       <div class="grid two">
-        <label>Nom du pack *<input id="packName" value="${esc(state.name)}" placeholder="Ex. : Bluey"></label>
+        <div class="pack-title-field"><label for="packName">Titre du pack *<input id="packName" value="${esc(state.name)}" placeholder="Ex. : Les aventures de Bluey"></label><p class="field-help">Ce texte sera affiché sur la couverture et prononcé à voix haute.</p><button class="btn primary tts-button" data-tts="cover">✦ Générer l’annonce vocale avec Piper</button><div class="fileline title-audio-status">${state.coverAudio ? "✓ Voix du titre prête : "+esc(fileLabel(state.coverAudio)) : "Aucune voix générée pour le moment."}</div><label class="manual-audio">Ou importer un enregistrement existant<input id="coverAudio" type="file" accept="audio/*"></label></div>
         <label>Description<textarea id="packDescription" rows="2" placeholder="Facultatif">${esc(state.description)}</textarea></label>
         <div class="upload"><label>Image de couverture *<input id="coverImage" type="file" accept="image/*"></label><small>Recadrage centré automatique en 320 × 240, couleur conservée.</small><div class="fileline">${fileLabel(state.coverImage?.file)}</div>${state.coverImage?.url ? `<img class="thumb" src="${state.coverImage.url}" alt="Couverture">` : ""}</div>
-        <div class="upload"><label>Son du titre du pack *<input id="coverAudio" type="file" accept="audio/*"></label><small>Converti en MP3 mono 44,1 kHz.</small><div class="fileline">${fileLabel(state.coverAudio)}</div><button class="btn small tts-button" data-tts="cover">Générer la voix du titre avec Piper</button></div>
+        
       </div>
     </section>
     <section class="panel piper-panel">
