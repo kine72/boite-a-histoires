@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import lamejs from "lamejs";
+import * as lamejs from "@breezystack/lamejs";
 import { synthesizePiper } from "./piper.js";
 import "./style.css";
 
