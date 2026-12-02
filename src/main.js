@@ -96,7 +96,7 @@ async function importPack(file){
       const linkedAction=actions.find(actionNode=>actionNode.id===option.okTransition?.actionNode);
       const targetId=linkedAction?.options?.[option.okTransition?.optionIndex||0];
       const story=byId.get(targetId)||stages.find(stage=>stage.type==="story"&&stage.name===option.name);
-      groups.get(groupKey).items.push({id:uid(),kind:"story",title:option.name||"Sans titre",image:await asImage(option.image),titleAudio:await asFile(option.audio,"titre.mp3","audio/mpeg"),audio:story?await asFile(story.audio,"histoire.mp3","audio/mpeg"):null,trimStart:0,trimEnd:0});
+      groups.get(groupKey).items.push({id:uid(),kind:"story",title:option.name||"Sans titre",image:await asImage(option.image),titleAudio:await asFile(option.audio,"titre.mp3","audio/mpeg"),audio:story?{file:await asFile(story.audio,"histoire.mp3","audio/mpeg")}:null,trimStart:0,trimEnd:0});
     }
     const categories=[...groups.values()];
     if(!categories.length)categories.push({id:uid(),name:"Histoires",kind:"story",menuText:"Choisis ton histoire",image:null,titleAudio:null,menuAudio:null,items:[]});
