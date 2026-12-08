@@ -20,3 +20,4 @@ main{max-width:1000px;margin:0 auto;padding:48px 24px 32px}.intro{display:flex;a
 .import-status{font-size:11px;line-height:1.5;color:#78819a}
 #importPackBtn{display:inline-flex;align-items:center;gap:8px}
 @media(max-width:680px){.import-actions{align-items:stretch;flex-direction:column}.import-actions .btn{width:100%}}
+.submenu{margin-top:11px;border-left:4px solid var(--blue);background:#f6f7ff}.submenu .item-top .eyebrow{flex:none}.menu-node .items-head .inline-actions{gap:8px}
