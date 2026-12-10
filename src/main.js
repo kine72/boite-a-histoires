@@ -2,6 +2,9 @@ import JSZip from "jszip";
 import { synthesizePiper } from "./piper.js";
 import { saveDraft, loadDraft, clearDraft } from "./draft.js";
 import { convertAudio, isBigAudio } from "./audio.js";
+import "@fontsource/atkinson-hyperlegible/400.css";
+import "@fontsource/atkinson-hyperlegible/700.css";
+import "@fontsource-variable/bricolage-grotesque";
 import "./style.css";
 
 const app = document.querySelector("#app");
@@ -57,58 +60,62 @@ const countMenus = menu => menu.items.reduce((n,it)=>n+(it.kind==="menu"?1+count
 
 function render(){
   app.innerHTML = `
-  <header class="topbar"><div class="brandmark">A</div><div><div class="eyebrow">ATELIER LOCAL</div><h1>Atelier d'histoires</h1></div><div class="topnote" id="saveStatus">${esc(saveStatus)}</div><a class="helplink" href="mode-emploi/">Mode d'emploi</a></header>
-  <main>
-    <section class="intro"><div><p class="eyebrow">ÉDITEUR DE PACKS AUDIO</p><h2>Composez votre pack,<br><em>à votre rythme.</em></h2><p class="muted">Les images et les sons sont préparés directement dans votre navigateur.</p></div><div class="intro-stamp">STUdio<br><small>EXPORT ZIP</small></div></section>
-    <section class="panel import-panel">
-      <div class="section-head"><span class="step">ZIP</span><div><h3>Modifier un pack existant</h3><p>Ouvrir un pack ZIP pour retrouver ses histoires dans l'éditeur.</p></div></div>
-      <div class="import-actions"><button class="btn secondary" id="importPackBtn" type="button">📦 Ouvrir un pack ZIP</button><button class="btn secondary" id="newPackBtn" type="button">Nouveau pack vide</button><span class="import-status" id="importStatus">Le pack original ne sera jamais modifié.</span></div>
-      <input id="importPackFile" type="file" accept=".zip,application/zip" hidden>
-    </section>
-    <section class="panel">
-      <div class="section-head"><span class="step">01</span><div><h3>Le pack</h3><p>Informations générales et écran d'accueil</p></div></div>
-      <div class="grid two">
-        <div class="pack-title-field"><label for="packName">Titre du pack *<input id="packName" value="${esc(state.name)}" placeholder="Ex. : Les aventures de Bluey"></label><p class="field-help">Ce texte sera affiché sur la couverture et prononcé à voix haute.</p><button class="btn primary tts-button" data-tts="cover">✦ Générer l’annonce vocale avec Piper</button><div class="fileline title-audio-status">${state.coverAudio ? "✓ Voix du titre prête : "+fileLabel(state.coverAudio) : "Aucune voix générée pour le moment."}</div><label class="manual-audio">Ou importer un enregistrement existant<input id="coverAudio" type="file" accept="audio/*"></label></div>
-        <label>Description<textarea id="packDescription" rows="2" placeholder="Facultatif">${esc(state.description)}</textarea></label>
-        <div class="upload"><label>Image de couverture *<input id="coverImage" type="file" accept="image/*"></label><small>Recadrage centré automatique en 320 × 240, couleur conservée.</small><div class="fileline">${fileLabel(state.coverImage?.file)}</div>${state.coverImage?.url ? `<img class="thumb" src="${state.coverImage.url}" alt="Couverture">` : ""}</div>
-        
-      </div>
-    </section>
-    <section class="panel piper-panel">
-      <div class="section-head"><span class="step">P</span><div><h3>Synthèse vocale Piper</h3><p>Voix française locale, sans compte ni service de synthèse en ligne.</p></div></div>
-      <div class="piper-controls"><label>Voix française<select id="piperVoice"><option value="fr_FR-siwis-medium" ${state.ttsVoice==="fr_FR-siwis-medium"?"selected":""}>Siwis · voix féminine · qualité moyenne</option><option value="fr_FR-tom-medium" ${state.ttsVoice==="fr_FR-tom-medium"?"selected":""}>Tom · voix masculine · qualité moyenne</option></select></label><button class="btn secondary" id="piperTest">▶ Préparer et tester la voix</button></div>
-      <div class="piper-status" id="piperStatus">${esc(state.piperStatus)}</div>
-      <p class="privacy">Le texte reste dans votre navigateur. Après le premier téléchargement du modèle et des composants nécessaires, la synthèse peut fonctionner hors ligne.</p>
-    </section>
-    <section class="panel">
-      <div class="section-head"><span class="step">02</span><div><h3>Menus et contenus</h3><p>Le menu principal peut contenir des histoires et des sous-menus (par exemple « Chansons »), eux-mêmes imbriquables. L'export reproduit exactement cette arborescence.</p></div></div>
-      <div id="tree">${menuMarkup(state.root,0)}</div>
-    </section>
-    <section class="panel export-panel">
-      <div class="section-head"><span class="step">03</span><div><h3>Vérifier et exporter</h3><p>Création de l'archive STUdio sur cet appareil.</p></div></div>
-      <div class="notice"><strong>Traitement local</strong><br>Les images, les sons et la synthèse sont traités dans votre navigateur. Aucun texte ni contenu de pack n'est envoyé à un service distant.</div>
-      <div id="validation" class="validation"></div>
-      <div class="export-actions"><button class="btn secondary" id="previewBtn">▶ Prévisualiser la boîte</button><button class="btn primary" id="exportBtn">Préparer et télécharger le pack ZIP <span>↗</span></button></div>
-      <p class="privacy">Vos fichiers ne sont pas téléversés. L'export est généré dans la mémoire de votre navigateur.</p>
-    </section>
-    <footer>ATELIER D'HISTOIRES (by VB) <span>Version du 08/12/2026</span></footer>
-  </main>
+  <header class="bar">
+    <h1>Atelier d'histoires</h1>
+    <span class="save" id="saveStatus">${esc(saveStatus)}</span>
+    <span class="spacer"></span>
+    <div class="voice"><label for="piperVoice">Voix</label><select id="piperVoice"><option value="fr_FR-siwis-medium" ${state.ttsVoice==="fr_FR-siwis-medium"?"selected":""}>Siwis, féminine</option><option value="fr_FR-tom-medium" ${state.ttsVoice==="fr_FR-tom-medium"?"selected":""}>Tom, masculine</option></select><button class="ghost" id="piperTest" type="button">Tester</button></div>
+    <button class="ghost" id="importPackBtn" type="button">Ouvrir un pack</button>
+    <button class="ghost" id="newPackBtn" type="button">Nouveau pack</button>
+    <a class="ghost" href="mode-emploi/">Mode d'emploi</a>
+    <input id="importPackFile" type="file" accept=".zip,application/zip" hidden>
+  </header>
+  <div class="layout">
+    <main class="editor">
+      <p class="import-status" id="importStatus" role="status"></p>
+      <section class="pack" id="packSection" aria-label="Le pack">
+        <label class="cover${state.coverImage?"":" empty"}">${state.coverImage?.url?`<img src="${state.coverImage.url}" alt="Couverture du pack">`:`<span class="placeholder">Image de couverture</span>`}<input id="coverImage" class="file-native" type="file" accept="image/*"><span class="filebtn swap">${state.coverImage?"Changer l'image":"Choisir l'image"}</span></label>
+        <div class="pack-fields">
+          <div class="field"><label for="packName">Titre du pack</label><input id="packName" class="title-input" value="${esc(state.name)}" placeholder="Ex. : Les aventures de Pom"></div>
+          ${soundRow(state.coverAudio,{tts:'data-tts="cover"',input:'id="coverAudio"',play:'data-play="cover"',missing:"Le titre n'est pas encore prononcé.",what:"le titre du pack"})}
+          <div class="field"><label for="packDescription">Description (facultative)</label><textarea id="packDescription" rows="2">${esc(state.description)}</textarea></div>
+          <p class="hint">L'image est recadrée au centre en 320 × 240 et garde ses couleurs.</p>
+        </div>
+      </section>
+      <section class="menu" id="tree" aria-label="Menu principal">${menuMarkup(state.root,0)}</section>
+    </main>
+    <aside class="side" aria-label="Aperçu et export">
+      <div class="device" aria-hidden="true"><div class="knob"><span>◀</span><span>▶</span></div><div class="screen" id="liveScreen"></div><div class="keys"><span>II</span><span class="okk">OK</span><span>⌂</span></div></div>
+      <p class="now" id="liveCaption"></p>
+      <button class="ghost wide" id="previewBtn" type="button">Tester le parcours sur la boîte virtuelle</button>
+      <div class="check" id="validation" aria-live="polite"></div>
+      <button class="export" id="exportBtn" type="button">Exporter le pack</button>
+      <p class="piper-status" id="piperStatus">${esc(state.piperStatus)}</p>
+    </aside>
+  </div>
+  <footer class="foot">Atelier d'histoires, outil indépendant. Images, sons et textes sont traités dans votre navigateur. Version du ${__BUILD_DATE__}.</footer>
   <div id="toast" role="status" aria-live="polite"></div>`;
 
   decorateFileInputs();
   bind();
   updateValidation();
+  updateLive();
 }
 
-// Remplace l'aspect du sélecteur natif (« Choose File », selon la langue du navigateur) par un bouton en français.
+// Les sélecteurs de fichier sans habillage reçoivent un bouton en français.
 function decorateFileInputs(){
-  app.querySelectorAll('input[type="file"]:not([hidden])').forEach(input=>{
+  app.querySelectorAll('input[type="file"]:not([hidden]):not(.file-native)').forEach(input=>{
     input.classList.add("file-native");
     const btn=document.createElement("span");btn.className="filebtn";btn.setAttribute("aria-hidden","true");
     const accept=input.getAttribute("accept")||"";
     btn.textContent=accept.startsWith("image")?"Choisir une image":"Choisir un fichier audio";
     input.after(btn);
   });
+}
+
+// Ligne « son » : écouter, générer avec Piper, ou importer un fichier.
+function soundRow(file,{tts,input,play,missing,what,optional=false}){
+  return `<div class="sound">${file?`<button class="play" type="button" ${play} aria-label="Écouter ${esc(what)}"></button><span class="sound-name">${fileLabel(file)}</span>`:`<span class="${optional?"absent":"missing"}">${esc(missing)}</span>`}<span class="sound-actions"><button class="link tts-button" type="button" ${tts}>${file?"Régénérer":"Générer"} avec Piper</button><label class="link">Importer un son<input class="file-native" type="file" accept="audio/*" ${input}></label></span></div>`;
 }
 
 async function importPack(file){
@@ -192,45 +199,87 @@ async function importPack(file){
 }
 
 function nodeActions(id,j,count){
-  return `<div class="inline-actions"><button class="iconbtn" data-action="up" data-node="${id}" title="Monter" ${j===0?"disabled":""}>↑</button><button class="iconbtn" data-action="down" data-node="${id}" title="Descendre" ${j===count-1?"disabled":""}>↓</button><button class="iconbtn danger" data-action="del" data-node="${id}" title="Supprimer">×</button></div>`;
+  return `<div class="inline-actions"><button class="iconbtn" type="button" data-action="up" data-node="${id}" aria-label="Monter" title="Monter" ${j===0?"disabled":""}>↑</button><button class="iconbtn" type="button" data-action="down" data-node="${id}" aria-label="Descendre" title="Descendre" ${j===count-1?"disabled":""}>↓</button><button class="iconbtn danger" type="button" data-action="del" data-node="${id}" aria-label="Supprimer" title="Supprimer">×</button></div>`;
 }
-function titleAndImageMarkup(node,label){
-  return `<div class="upload"><strong>Voix automatique du titre</strong><small>Le texte saisi juste au-dessus sera prononcé par la voix Piper sélectionnée.</small><button class="btn primary tts-button" data-tts="title" data-node="${node.id}" type="button">✦ Générer « ${esc(node.title||label)} » avec Piper</button><div class="fileline">${node.titleAudio ? "✓ Voix du titre prête : "+fileLabel(node.titleAudio) : "Aucune voix générée."}</div><label class="manual-audio">Ou importer un enregistrement existant<input type="file" data-file="titleAudio" data-node="${node.id}" accept="audio/*"></label></div>
-      <div class="upload"><label>Image *<input type="file" data-file="image" data-node="${node.id}" accept="image/*"></label><small>Conversion automatique en 320 × 240 RGB.</small><div class="fileline">${fileLabel(node.image?.file)}</div>${node.image?.url ? `<img class="thumb smallthumb" src="${node.image.url}" alt="">` : ""}</div>`;
+function imageBox(node){
+  return `<div class="box"><h3>Image</h3><label class="imgpick">${node.image?.url?`<img src="${node.image.url}" alt="">`:`<span class="placeholder">Pas d'image</span>`}<input class="file-native" type="file" data-file="image" data-node="${node.id}" accept="image/*"><span class="filebtn">${node.image?"Changer l'image":"Choisir une image"}</span></label></div>`;
+}
+function titleVoiceBox(node){
+  return `<div class="box"><h3>Titre prononcé</h3>${soundRow(node.titleAudio,{tts:`data-tts="title" data-node="${node.id}"`,input:`data-file="titleAudio" data-node="${node.id}"`,play:`data-play="titleAudio" data-node="${node.id}"`,missing:"Pas encore de voix pour ce titre.",what:"le titre"})}</div>`;
 }
 
 function menuMarkup(menu,depth){
   const isRoot=depth===0;
-  return `<div class="menu-node" data-menu="${menu.id}">
-    <div class="grid two cat-files"><div class="upload"><label>${isRoot?"Annonce vocale avant la liste *":"Annonce vocale du sous-menu (facultative)"}<input type="file" data-file="menuAudio" data-node="${menu.id}" accept="audio/*"></label><small>${isRoot?"Ex. « Choisis ton histoire ou ta chanson ». Lue une fois après l'accueil, puis la liste s'affiche.":"Ex. « Choisis ta chanson ». Lue à l'ouverture du sous-menu. Sans annonce, la liste s'affiche directement."}</small><div class="fileline">${fileLabel(menu.menuAudio)}</div><label class="tts-text-label">Texte à prononcer<input data-field="menuText" data-node="${menu.id}" value="${esc(menu.menuText)}"></label><button class="btn small tts-button" data-tts="menu" data-node="${menu.id}" type="button">Générer l'annonce avec Piper</button></div></div>
-    <div class="items-head"><h4>${isRoot?"Contenus du menu principal":"Contenus de ce sous-menu"}</h4><div class="inline-actions"><button class="btn small secondary" data-action="addstory" data-node="${menu.id}" type="button">＋ Histoire</button><button class="btn small secondary" data-action="addmenu" data-node="${menu.id}" type="button">＋ Sous-menu</button></div></div>
-    <div class="items">${menu.items.map((it,j)=>it.kind==="menu"?submenuMarkup(menu,it,j,depth):itemMarkup(menu,it,j)).join("")}</div>
-  </div>`;
+  return `${isRoot?"<h2>Menu principal</h2>":""}
+    <div class="announce"><strong>${isRoot?"Annonce avant la liste":"Annonce du sous-menu (facultative)"}</strong><p class="hint">${isRoot?"Lue après la couverture, avant la liste. Ex. « Choisis ton histoire ».":"Lue à l'ouverture du sous-menu. Sans annonce, la liste s'affiche directement."}</p>
+      <div class="announce-row"><input data-field="menuText" data-node="${menu.id}" value="${esc(menu.menuText)}" aria-label="Texte de l'annonce" placeholder="Choisis ton histoire">${soundRow(menu.menuAudio,{tts:`data-tts="menu" data-node="${menu.id}"`,input:`data-file="menuAudio" data-node="${menu.id}"`,play:`data-play="menuAudio" data-node="${menu.id}"`,missing:isRoot?"Pas encore d'annonce.":"Pas d'annonce : la liste s'affiche directement.",optional:!isRoot,what:"l'annonce"})}</div></div>
+    <ol class="list">${menu.items.length?menu.items.map((it,j)=>it.kind==="menu"?submenuMarkup(menu,it,j,depth):itemMarkup(menu,it,j)).join(""):`<li class="empty">Aucun contenu pour l'instant.</li>`}</ol>
+    <div class="add"><button type="button" data-action="addstory" data-node="${menu.id}">Ajouter une histoire</button><button type="button" data-action="addmenu" data-node="${menu.id}">Ajouter un sous-menu</button></div>`;
 }
+
+// Cartes repliables : seules celles ajoutées pendant la session s'ouvrent d'office.
+const openItems=new Set();
+const ownMissing=it=>[!it.title.trim(),!it.titleAudio,!it.image,it.kind==="menu"?!it.items.length:!it.audio?.file].filter(Boolean).length;
+const nodeMissing=it=>ownMissing(it)+(it.kind==="menu"?it.items.reduce((n,c)=>n+nodeMissing(c),0):0);
+function pill(it){const m=nodeMissing(it);return `<span class="pill ${m?"todo":"ok"}">${m?m+" à compléter":"Complet"}</span>`}
+function thumb(it){return `<span class="thumb">${it.image?.url?`<img src="${it.image.url}" alt="">`:""}</span>`}
 
 function submenuMarkup(parent,sub,j,depth){
-  return `<article class="category submenu" data-item="${sub.id}">
-    <div class="item-top"><span class="item-number">${String(j+1).padStart(2,"0")}</span><span class="eyebrow">SOUS-MENU · NIVEAU ${depth+1}</span><input data-field="title" data-node="${sub.id}" value="${esc(sub.title)}" placeholder="Nom du sous-menu *">${nodeActions(sub.id,j,parent.items.length)}</div>
-    <div class="grid two item-files">${titleAndImageMarkup(sub,"le nom du sous-menu")}</div>
-    ${menuMarkup(sub,depth+1)}
-  </article>`;
+  const n=countStories(sub);
+  return `<li><details class="item submenu" data-item="${sub.id}" ${openItems.has(sub.id)?"open":""}>
+    <summary class="row">${thumb(sub)}<span class="row-text"><span class="item-title">${esc(sub.title.trim()||"Nouveau sous-menu")}</span><span class="meta">Sous-menu, ${n} contenu${n>1?"s":""}</span></span>${pill(sub)}<span class="chev" aria-hidden="true"></span></summary>
+    <div class="detail">
+      <div class="detail-top"><div class="field grow"><label for="t-${sub.id}">Nom du sous-menu</label><input id="t-${sub.id}" data-field="title" data-node="${sub.id}" value="${esc(sub.title)}" placeholder="Ex. : Chansons"></div>${nodeActions(sub.id,j,parent.items.length)}</div>
+      <div class="boxes">${titleVoiceBox(sub)}${imageBox(sub)}</div>
+      <div class="nested">${menuMarkup(sub,depth+1)}</div>
+    </div>
+  </details></li>`;
 }
 
-// Cartes repliables : seules les histoires ajoutées pendant la session s'ouvrent d'office.
-const openItems=new Set();
-const itemMissing=it=>[!it.title.trim(),!it.titleAudio,!it.image,!it.audio?.file].filter(Boolean).length;
 function itemMarkup(parent,item,j){
-  const missing=itemMissing(item);
-  return `<details class="item" data-item="${item.id}" ${openItems.has(item.id)?"open":""}>
-    <summary class="item-summary"><span class="item-number">${String(j+1).padStart(2,"0")}</span><span class="item-title">${esc(item.title.trim()||"Nouvelle histoire")}</span><span class="item-state ${missing?"todo":"ok"}">${missing?missing+" élément(s) à compléter":"Complet"}</span></summary>
-    <div class="item-top"><input data-field="title" data-node="${item.id}" value="${esc(item.title)}" placeholder="Titre de l'histoire *" aria-label="Titre de l'histoire">${nodeActions(item.id,j,parent.items.length)}</div>
-    <div class="grid two item-files">
-      ${titleAndImageMarkup(item,"le titre")}
-      <div class="upload audio-upload"><label>Audio du contenu *<input type="file" data-file="audio" data-node="${item.id}" accept="audio/*"></label><small>MP3, WAV ou autre format décodable par le navigateur.</small><div class="fileline">${fileLabel(item.audio?.file)}</div>
-        ${item.audio ? `<audio controls src="${item.audio.url||(item.audio.url=URL.createObjectURL(item.audio.file))}"></audio><div class="trim"><label>Coupe début (s)<input type="number" min="0" step="0.1" data-field="trimStart" data-node="${item.id}" value="${item.trimStart}"></label><label>Coupe fin (s)<input type="number" min="0" step="0.1" data-field="trimEnd" data-node="${item.id}" value="${item.trimEnd}"></label></div>` : ""}
+  const a=item.audio;
+  const meta=a?.file?esc(a.file.name||"Audio")+(item.trimStart||item.trimEnd?`, coupé ${item.trimStart} s au début et ${item.trimEnd} s à la fin`:""):"Pas encore d'audio";
+  return `<li><details class="item" data-item="${item.id}" ${openItems.has(item.id)?"open":""}>
+    <summary class="row">${thumb(item)}<span class="row-text"><span class="item-title">${esc(item.title.trim()||"Nouvelle histoire")}</span><span class="meta">${meta}</span></span>${pill(item)}<span class="chev" aria-hidden="true"></span></summary>
+    <div class="detail">
+      <div class="detail-top"><div class="field grow"><label for="t-${item.id}">Titre de l'histoire</label><input id="t-${item.id}" data-field="title" data-node="${item.id}" value="${esc(item.title)}" placeholder="Ex. : Pom à la plage"></div>${nodeActions(item.id,j,parent.items.length)}</div>
+      <div class="boxes">
+        <div class="box wide"><h3>Audio de l'histoire</h3>
+          ${a?.file?`<audio controls preload="metadata" src="${a.url||(a.url=URL.createObjectURL(a.file))}"></audio><p class="sound-name">${fileLabel(a.file)}</p>`:`<p class="missing">Pas encore d'audio.</p>`}
+          <label class="filebtn-wrap"><input class="file-native" type="file" data-file="audio" data-node="${item.id}" accept="audio/*"><span class="filebtn">${a?.file?"Remplacer l'audio":"Choisir un fichier audio"}</span></label>
+          ${a?.file?`<div class="trim"><label>Couper au début (secondes)<input type="number" min="0" step="0.1" data-field="trimStart" data-node="${item.id}" value="${item.trimStart}"></label><label>Couper à la fin (secondes)<input type="number" min="0" step="0.1" data-field="trimEnd" data-node="${item.id}" value="${item.trimEnd}"></label></div>`:""}
+        </div>
+        ${titleVoiceBox(item)}${imageBox(item)}
       </div>
     </div>
-  </details>`;
+  </details></li>`;
+}
+
+// Aperçu en direct : l'écran montre l'élément sur lequel on travaille.
+let selectedId=null;
+function updateLive(){
+  const screen=document.querySelector("#liveScreen"),caption=document.querySelector("#liveCaption");if(!screen)return;
+  const node=selectedId?findNode(selectedId)?.node:null;
+  const url=node?node.image?.url:state.coverImage?.url;
+  const title=node?(node.title.trim()||"Sans titre"):(state.name.trim()||"Couverture");
+  screen.innerHTML=(url?`<img src="${url}" alt="">`:`<span class="placeholder">Pas d'image</span>`)+`<p>${esc(title)}</p>`;
+  caption.textContent=(node?"Aperçu de l'élément sélectionné":"Aperçu de la couverture")+". Écran en noir et blanc, comme sur la boîte.";
+}
+function goTo(id){
+  if(id==="pack"){const s=document.querySelector("#packSection");s.scrollIntoView({behavior:"smooth",block:"center"});(state.name.trim()?s.querySelector("input,label"):document.querySelector("#packName")).focus({preventScroll:true});return}
+  if(id===state.root.id){const t=document.querySelector("#tree .announce");t.scrollIntoView({behavior:"smooth",block:"center"});t.querySelector("input").focus({preventScroll:true});return}
+  const card=document.querySelector(`details[data-item="${id}"]`);if(!card)return;
+  for(let d=card;d;d=d.parentElement?.closest("details.item")){d.open=true;openItems.add(d.dataset.item)}
+  card.scrollIntoView({behavior:"smooth",block:"center"});
+  card.querySelector(".detail input")?.focus({preventScroll:true});
+  selectedId=id;updateLive();
+}
+let player=null;
+function playSound(btn){
+  const key=btn.dataset.play,node=btn.dataset.node?findNode(btn.dataset.node)?.node:null;
+  const blob=key==="cover"?state.coverAudio:node?.[key];if(!blob)return;
+  if(player){player.pause();URL.revokeObjectURL(player.src)}
+  player=new Audio(URL.createObjectURL(blob));player.play().catch(()=>toast("Lecture bloquée par le navigateur."));
 }
 
 function bind(){
@@ -241,7 +290,7 @@ function bind(){
     if(file)await importPack(file);
     e.target.value="";
   });
-  document.querySelector("#packName").addEventListener("input",e=>{state.name=e.target.value;updateValidation()});
+  document.querySelector("#packName").addEventListener("input",e=>{state.name=e.target.value;updateValidation();updateLive()});
   document.querySelector("#packDescription").addEventListener("input",e=>{state.description=e.target.value;scheduleSave()});
   document.querySelector("#newPackBtn").addEventListener("click",async()=>{
     if(hasContent()&&!confirm("Effacer le pack en cours et repartir de zéro ? Le brouillon enregistré sur cet appareil sera supprimé."))return;
@@ -254,12 +303,12 @@ function bind(){
   document.querySelector("#piperVoice").addEventListener("change",e=>{state.ttsVoice=e.target.value;scheduleSave()});
   document.querySelector("#piperTest").addEventListener("click",testPiperVoice);
   const tree=document.querySelector("#tree");
-  tree.addEventListener("toggle",e=>{const d=e.target;if(d.matches?.("details.item"))d.open?openItems.add(d.dataset.item):openItems.delete(d.dataset.item)},true);
+  tree.addEventListener("toggle",e=>{const d=e.target;if(!d.matches?.("details.item"))return;if(d.open){openItems.add(d.dataset.item);selectedId=d.dataset.item;updateLive()}else openItems.delete(d.dataset.item)},true);
   tree.addEventListener("input",e=>{
     const f=e.target.dataset.field;if(f!=="title"&&f!=="menuText")return;
     const hit=findNode(e.target.dataset.node);if(!hit)return;
     hit.node[f]=e.target.value;updateValidation();
-    if(f==="title"){const card=e.target.closest(".item");if(card)card.querySelector(".item-title").textContent=e.target.value.trim()||"Nouvelle histoire"}
+    if(f==="title"){const card=e.target.closest(".item");if(card)card.querySelector(".item-title").textContent=e.target.value.trim()||(card.classList.contains("submenu")?"Nouveau sous-menu":"Nouvelle histoire");updateLive()}
   });
   tree.addEventListener("change",async e=>{
     const el=e.target,hit=findNode(el.dataset.node);if(!hit)return;
@@ -276,7 +325,7 @@ function bind(){
     const hit=findNode(btn.dataset.node);if(!hit)return;
     const {node,parent}=hit,action=btn.dataset.action;
     if(action==="addstory"){const it=itemTemplate();openItems.add(it.id);node.items.push(it);render();document.querySelector(`[data-node="${it.id}"][data-field="title"]`)?.focus();return}
-    if(action==="addmenu"){node.items.push({...menuTemplate(""),menuText:"Choisis ta chanson"});render();return}
+    if(action==="addmenu"){const m={...menuTemplate(""),menuText:"Choisis ta chanson"};openItems.add(m.id);node.items.push(m);render();document.querySelector(`[data-node="${m.id}"][data-field="title"]`)?.focus();return}
     if(!parent)return;
     const list=parent.items,idx=list.indexOf(node);
     if(action==="up"&&idx>0)[list[idx-1],list[idx]]=[list[idx],list[idx-1]];
@@ -287,6 +336,12 @@ function bind(){
     }
     render();
   });
+  app.addEventListener("click",e=>{
+    const play=e.target.closest("[data-play]");if(play){playSound(play);return}
+    const go=e.target.closest("[data-goto]");if(go)goTo(go.dataset.goto);
+  });
+  tree.addEventListener("focusin",e=>{const card=e.target.closest("[data-item]");if(card&&selectedId!==card.dataset.item){selectedId=card.dataset.item;updateLive()}});
+  document.querySelector("#packSection").addEventListener("focusin",()=>{if(selectedId!==null){selectedId=null;updateLive()}});
   document.querySelector("#exportBtn").addEventListener("click",exportPack);
   document.querySelector("#previewBtn").addEventListener("click",previewPack);
   document.querySelectorAll("[data-tts]").forEach(btn=>btn.addEventListener("click",()=>generateTtsForButton(btn)));
@@ -295,7 +350,7 @@ function bind(){
 
 async function testPiperVoice(){
   const btn=document.querySelector("#piperTest"),status=document.querySelector("#piperStatus");
-  btn.disabled=true;btn.textContent="Chargement de Piper…";
+  btn.disabled=true;btn.textContent="Chargement…";
   try{
     state.piperStatus="Chargement du modèle vocal. Le premier téléchargement peut prendre quelques minutes.";status.textContent=state.piperStatus;
     const wav=await synthesizePiper("Bonjour ! Voici un essai de la voix française Piper.",{voiceId:state.ttsVoice,onProgress:p=>{if(p?.total)status.textContent="Téléchargement du modèle vocal : "+Math.round(p.loaded/p.total*100)+" %"}});
@@ -304,7 +359,7 @@ async function testPiperVoice(){
     await audio.play();
     state.piperStatus="Voix prête. Le modèle est conservé dans le stockage local de ce navigateur.";status.textContent=state.piperStatus;
   }catch(err){console.error(err);status.textContent="Erreur Piper : "+(err.message||"chargement ou synthèse impossible.");toast("Piper : "+(err.message||"erreur inconnue."))}
-  finally{btn.disabled=false;btn.textContent="▶ Préparer et tester la voix"}
+  finally{btn.disabled=false;btn.textContent="Tester"}
 }
 
 async function generateTtsForButton(btn){
@@ -342,21 +397,21 @@ async function loadImage(file){
 }
 
 function validate(){
-  const errors=[];
-  if(!state.name.trim())errors.push("Le nom du pack est obligatoire.");
-  if(!state.coverImage)errors.push("Ajoutez une image de couverture.");
-  if(!state.coverAudio)errors.push("Ajoutez le son du titre du pack.");
-  if(!state.root.menuAudio)errors.push("Ajoutez l’annonce vocale qui précède la liste des titres.");
+  const errors=[],add=(text,id)=>errors.push({text,id});
+  if(!state.name.trim())add("Donnez un titre au pack.","pack");
+  if(!state.coverImage)add("Ajoutez l'image de couverture.","pack");
+  if(!state.coverAudio)add("Faites prononcer le titre du pack.","pack");
+  if(!state.root.menuAudio)add("Ajoutez l'annonce avant la liste.",state.root.id);
   const checkMenu=(menu,label)=>{
-    if(!menu.items.length)errors.push(`Ajoutez au moins un contenu dans « ${label} ».`);
+    if(!menu.items.length)add(`Ajoutez au moins un contenu dans « ${label} ».`,menu.id);
     menu.items.forEach((it,j)=>{
-      const n=it.title.trim()||(it.kind==="menu"?`sous-menu ${j+1}`:`contenu ${j+1}`);
-      if(!it.title.trim())errors.push(`${it.kind==="menu"?"Nom de sous-menu":"Titre"} manquant dans « ${label} ».`);
-      if(!it.titleAudio)errors.push(`Voix du titre manquante : ${n}.`);
-      if(!it.image)errors.push(`Image manquante : ${n}.`);
+      const n=it.title.trim()||(it.kind==="menu"?`sous-menu ${j+1}`:`histoire ${j+1}`);
+      if(!it.title.trim())add(`${it.kind==="menu"?"Nom de sous-menu":"Titre"} manquant dans « ${label} ».`,it.id);
+      if(!it.titleAudio)add(`${n} : titre pas encore prononcé.`,it.id);
+      if(!it.image)add(`${n} : image manquante.`,it.id);
       if(it.kind==="menu"){checkMenu(it,n);return}
-      if(!it.audio)errors.push(`Audio manquant : ${n}.`);
-      if(it.trimStart<0||it.trimEnd<0)errors.push(`Coupe invalide : ${n}.`);
+      if(!it.audio?.file)add(`${n} : audio manquant.`,it.id);
+      if(it.trimStart<0||it.trimEnd<0)add(`${n} : coupe invalide.`,it.id);
     });
   };
   checkMenu(state.root,"Menu principal");
@@ -366,10 +421,13 @@ function updateValidation(){
   scheduleSave();
   const errors=validate(), box=document.querySelector("#validation");
   if(!box)return;
-  box.innerHTML=errors.length?`<strong>${errors.length} point(s) à corriger</strong><ul>${errors.slice(0,8).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>${errors.length>8?`<small>Et ${errors.length-8} autre(s).</small>`:""}`:"<strong>Tout est prêt pour la génération.</strong>";
-  box.className="validation "+(errors.length?"invalid":"valid");
+  const n=countStories(state.root);
+  box.innerHTML=errors.length
+    ?`<h3>Avant d'exporter</h3><ul>${errors.slice(0,8).map(e=>`<li><button type="button" class="goto" data-goto="${e.id}">${esc(e.text)}</button></li>`).join("")}</ul>${errors.length>8?`<p class="more">Et ${errors.length-8} autre(s).</p>`:""}`
+    :`<h3>Prêt à exporter</h3><p>${n} contenu${n>1?"s":""}. Testez le parcours, puis exportez.</p>`;
+  box.className="check "+(errors.length?"invalid":"valid");
+  document.querySelector("#exportBtn")?.classList.toggle("blocked",errors.length>0);
 }
-
 async function sha1(blob){
   const bytes=await blob.arrayBuffer(), hash=await crypto.subtle.digest("SHA-1",bytes);
   return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -460,14 +518,14 @@ async function exportPack(){
     a.href=url;a.download=(state.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"")||"pack")+".zip";a.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);toast("Archive ZIP générée.");
   }catch(err){console.error(err);toast("Erreur : "+(err.message||"impossible de générer le pack."))}
-  finally{btn.disabled=false;btn.innerHTML='Préparer et télécharger le pack ZIP <span>↗</span>'}
+  finally{btn.disabled=false;btn.textContent="Exporter le pack"}
 }
 
 async function previewPack(){
   const btn=document.querySelector("#previewBtn");btn.disabled=true;btn.textContent="Préparation de l'aperçu…";
   try{const {zip,storyJson}=await preparePack({onProgress:t=>btn.textContent=t});openPreview(storyJson,zip)}
   catch(err){console.error(err);toast("Aperçu impossible : "+(err.message||"erreur de préparation."))}
-  finally{btn.disabled=false;btn.textContent="▶ Prévisualiser la boîte"}
+  finally{btn.disabled=false;btn.textContent="Tester le parcours sur la boîte virtuelle"}
 }
 
 function openPreview(storyJson,zip){
@@ -475,7 +533,7 @@ function openPreview(storyJson,zip){
   const overlay=document.createElement("div");overlay.id="previewOverlay";overlay.className="preview-overlay";
   overlay.innerHTML=`
     <section class="preview-modal" role="dialog" aria-modal="true" aria-label="Prévisualisation du pack">
-      <header class="preview-header"><div><p class="eyebrow">SIMULATION DU PARCOURS</p><h2>Votre boîte d'histoires</h2></div><button class="iconbtn" id="closePreview" aria-label="Fermer">×</button></header>
+      <header class="preview-header"><div><h2>Tester le parcours</h2><p class="hint">Comme sur la boîte : molette, OK, Pause, Maison.</p></div><button class="iconbtn" id="closePreview" aria-label="Fermer">×</button></header>
       <div class="preview-layout">
         <div class="device-shell">
           <div class="device-screen" id="deviceScreen"><div class="screen-title">${esc(storyJson.title)}</div><div class="screen-hint">Appuyez sur OK</div></div>
