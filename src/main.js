@@ -95,8 +95,20 @@ function render(){
   </main>
   <div id="toast" role="status" aria-live="polite"></div>`;
 
+  decorateFileInputs();
   bind();
   updateValidation();
+}
+
+// Remplace l'aspect du sélecteur natif (« Choose File », selon la langue du navigateur) par un bouton en français.
+function decorateFileInputs(){
+  app.querySelectorAll('input[type="file"]:not([hidden])').forEach(input=>{
+    input.classList.add("file-native");
+    const btn=document.createElement("span");btn.className="filebtn";btn.setAttribute("aria-hidden","true");
+    const accept=input.getAttribute("accept")||"";
+    btn.textContent=accept.startsWith("image")?"Choisir une image":"Choisir un fichier audio";
+    input.after(btn);
+  });
 }
 
 async function importPack(file){
@@ -204,16 +216,21 @@ function submenuMarkup(parent,sub,j,depth){
   </article>`;
 }
 
+// Cartes repliables : seules les histoires ajoutées pendant la session s'ouvrent d'office.
+const openItems=new Set();
+const itemMissing=it=>[!it.title.trim(),!it.titleAudio,!it.image,!it.audio?.file].filter(Boolean).length;
 function itemMarkup(parent,item,j){
-  return `<div class="item" data-item="${item.id}">
-    <div class="item-top"><span class="item-number">${String(j+1).padStart(2,"0")}</span><input data-field="title" data-node="${item.id}" value="${esc(item.title)}" placeholder="Titre de l'histoire *">${nodeActions(item.id,j,parent.items.length)}</div>
+  const missing=itemMissing(item);
+  return `<details class="item" data-item="${item.id}" ${openItems.has(item.id)?"open":""}>
+    <summary class="item-summary"><span class="item-number">${String(j+1).padStart(2,"0")}</span><span class="item-title">${esc(item.title.trim()||"Nouvelle histoire")}</span><span class="item-state ${missing?"todo":"ok"}">${missing?missing+" élément(s) à compléter":"Complet"}</span></summary>
+    <div class="item-top"><input data-field="title" data-node="${item.id}" value="${esc(item.title)}" placeholder="Titre de l'histoire *" aria-label="Titre de l'histoire">${nodeActions(item.id,j,parent.items.length)}</div>
     <div class="grid two item-files">
       ${titleAndImageMarkup(item,"le titre")}
       <div class="upload audio-upload"><label>Audio du contenu *<input type="file" data-file="audio" data-node="${item.id}" accept="audio/*"></label><small>MP3, WAV ou autre format décodable par le navigateur.</small><div class="fileline">${fileLabel(item.audio?.file)}</div>
         ${item.audio ? `<audio controls src="${item.audio.url||(item.audio.url=URL.createObjectURL(item.audio.file))}"></audio><div class="trim"><label>Coupe début (s)<input type="number" min="0" step="0.1" data-field="trimStart" data-node="${item.id}" value="${item.trimStart}"></label><label>Coupe fin (s)<input type="number" min="0" step="0.1" data-field="trimEnd" data-node="${item.id}" value="${item.trimEnd}"></label></div>` : ""}
       </div>
     </div>
-  </div>`;
+  </details>`;
 }
 
 function bind(){
@@ -237,10 +254,12 @@ function bind(){
   document.querySelector("#piperVoice").addEventListener("change",e=>{state.ttsVoice=e.target.value;scheduleSave()});
   document.querySelector("#piperTest").addEventListener("click",testPiperVoice);
   const tree=document.querySelector("#tree");
+  tree.addEventListener("toggle",e=>{const d=e.target;if(d.matches?.("details.item"))d.open?openItems.add(d.dataset.item):openItems.delete(d.dataset.item)},true);
   tree.addEventListener("input",e=>{
     const f=e.target.dataset.field;if(f!=="title"&&f!=="menuText")return;
     const hit=findNode(e.target.dataset.node);if(!hit)return;
     hit.node[f]=e.target.value;updateValidation();
+    if(f==="title"){const card=e.target.closest(".item");if(card)card.querySelector(".item-title").textContent=e.target.value.trim()||"Nouvelle histoire"}
   });
   tree.addEventListener("change",async e=>{
     const el=e.target,hit=findNode(el.dataset.node);if(!hit)return;
@@ -256,7 +275,7 @@ function bind(){
     const btn=e.target.closest("[data-action]");if(!btn)return;
     const hit=findNode(btn.dataset.node);if(!hit)return;
     const {node,parent}=hit,action=btn.dataset.action;
-    if(action==="addstory"){node.items.push(itemTemplate());render();return}
+    if(action==="addstory"){const it=itemTemplate();openItems.add(it.id);node.items.push(it);render();document.querySelector(`[data-node="${it.id}"][data-field="title"]`)?.focus();return}
     if(action==="addmenu"){node.items.push({...menuTemplate(""),menuText:"Choisis ta chanson"});render();return}
     if(!parent)return;
     const list=parent.items,idx=list.indexOf(node);
@@ -459,7 +478,7 @@ function openPreview(storyJson,zip){
       <header class="preview-header"><div><p class="eyebrow">SIMULATION DU PARCOURS</p><h2>Votre boîte d'histoires</h2></div><button class="iconbtn" id="closePreview" aria-label="Fermer">×</button></header>
       <div class="preview-layout">
         <div class="device-shell">
-          <div class="device-screen" id="deviceScreen"><div class="screen-brand">ATELIER</div><div class="screen-title">${esc(storyJson.title)}</div><div class="screen-hint">Appuyez sur OK</div></div>
+          <div class="device-screen" id="deviceScreen"><div class="screen-title">${esc(storyJson.title)}</div><div class="screen-hint">Appuyez sur OK</div></div>
           <div class="device-controls">
             <button id="wheelLeft" aria-label="Molette gauche">◀</button><button id="deviceOk" class="ok-button">OK</button><button id="wheelRight" aria-label="Molette droite">▶</button>
             <button id="deviceHome" class="home-button">⌂ Maison</button><button id="devicePause" class="pause-button">Ⅱ Pause / Lecture</button>
@@ -493,7 +512,7 @@ function openPreview(storyJson,zip){
     if(closed)return;
     const isCover=current.type==="cover",isStory=current.type==="story",isQuestion=current.type==="menu.questionstage";
     const imageName=current.image;
-    screen.innerHTML=`<div class="screen-brand">ATELIER</div><div class="screen-content">${imageName?'<div class="screen-art" id="screenArt"></div>':''}<div class="screen-title">${esc(current.name||storyJson.title)}</div><div class="screen-hint">${isCover?'Accueil · OK pour commencer':isQuestion?'Annonce vocale avant la liste':isStory?'Lecture en cours':'Tournez la molette puis OK'}</div></div><div class="screen-footer">${isStory?'▶ LECTURE':isCover?'MENU PRINCIPAL':isQuestion?'MENU':'◀  ●  ▶'}</div>`;
+    screen.innerHTML=`<div class="screen-content">${imageName?'<div class="screen-art" id="screenArt"></div>':''}<div class="screen-title">${esc(current.name||storyJson.title)}</div><div class="screen-hint">${isCover?'Accueil · OK pour commencer':isQuestion?'Annonce vocale avant la liste':isStory?'Lecture en cours':'Tournez la molette puis OK'}</div></div><div class="screen-footer">${isStory?'▶ LECTURE':isCover?'MENU PRINCIPAL':isQuestion?'MENU':'◀  ●  ▶'}</div>`;
     if(imageName)getAsset(imageName).then(blob=>{if(blob&&!closed&&current?.uuid===screen.dataset.stage){const u=URL.createObjectURL(blob);const art=screen.querySelector("#screenArt");if(art){art.style.backgroundImage='url("'+u+'")';art.dataset.url=u}}});
     screen.dataset.stage=current.uuid;
     status.textContent=(current.type||"Écran")+" · "+(current.name||"Sans titre");

@@ -21,3 +21,24 @@ main{max-width:1000px;margin:0 auto;padding:48px 24px 32px}.intro{display:flex;a
 #importPackBtn{display:inline-flex;align-items:center;gap:8px}
 @media(max-width:680px){.import-actions{align-items:stretch;flex-direction:column}.import-actions .btn{width:100%}}
 .submenu{margin-top:11px;border-left:4px solid var(--blue);background:#f6f7ff}.submenu .item-top .eyebrow{flex:none}.menu-node .items-head .inline-actions{gap:8px}
+/* Sélecteur de fichier en français : le champ natif reste focalisable mais invisible. */
+.file-native{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip-path:inset(50%)}
+.filebtn{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border:1px solid #cfd5e8;border-radius:10px;background:#fff;color:var(--blue-dark);font:700 13px "DM Sans";cursor:pointer}
+.filebtn::before{content:"+";font-weight:800}
+label:hover>.filebtn{background:#f0f2ff;border-color:#8792ff}
+label:has(>.file-native:focus-visible)>.filebtn{outline:3px solid var(--blue);outline-offset:2px}
+/* Cartes d'histoire repliables */
+details.item{padding:0}
+.item-summary{display:flex;align-items:center;gap:12px;padding:14px;cursor:pointer;list-style:none;border-radius:13px}
+.item-summary::-webkit-details-marker{display:none}
+.item-summary::before{content:"";width:8px;height:8px;border-right:2px solid #8490b4;border-bottom:2px solid #8490b4;transform:rotate(-45deg);transition:transform .15s;flex:none}
+details[open]>.item-summary::before{transform:rotate(45deg)}
+.item-summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.item-title{flex:1;font-weight:700;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item-state{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;flex:none}
+.item-state.ok{background:var(--mint);color:#1d6b55}
+.item-state.todo{background:#fff1ee;color:#a2412f}
+details.item>.item-top,details.item>.item-files{margin:0 14px 14px}
+/* Aperçu : image en monochrome comme sur la boîte ; le pack exporté garde la couleur. */
+.screen-art{filter:grayscale(1) contrast(1.15)}
+@media(prefers-reduced-motion:reduce){.item-summary::before{transition:none}}
