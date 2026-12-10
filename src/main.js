@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import * as lamejs from "@breezystack/lamejs";
 import { synthesizePiper } from "./piper.js";
+import { saveDraft, loadDraft, clearDraft } from "./draft.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
@@ -14,6 +15,36 @@ const fileLabel = f => f ? esc(f.name || "Audio généré par Piper") : "Aucun f
 const menuTemplate = (title="") => ({id:uid(),kind:"menu",title,image:null,titleAudio:null,menuText:"Choisis ton histoire",menuAudio:null,items:[]});
 const itemTemplate = () => ({id:uid(),kind:"story",title:"",image:null,titleAudio:null,audio:null,trimStart:0,trimEnd:0});
 state.root = menuTemplate("Menu principal");
+
+// Sauvegarde automatique : chaque modification est écrite dans le navigateur peu après.
+const DRAFT_KEYS=["name","description","coverImage","coverAudio","ttsVoice","packId","packVersion","root"];
+let saveTimer=null,dirty=false,restoring=true,saveStatus="Création privée : rien n'est envoyé.",saveFailed=false,persistAsked=false;
+const hasContent=()=>Boolean(state.name.trim()||state.description.trim()||state.coverImage||state.coverAudio||state.root.items.length||state.root.menuAudio);
+function setSaveStatus(text){saveStatus=text;const el=document.querySelector("#saveStatus");if(el)el.textContent=text}
+function scheduleSave(){
+  if(restoring)return;
+  dirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(flushSave,800);
+}
+async function flushSave(){
+  clearTimeout(saveTimer);if(!dirty)return;
+  dirty=false;
+  try{
+    await saveDraft(Object.fromEntries(DRAFT_KEYS.map(k=>[k,state[k]])));
+    saveFailed=false;
+    setSaveStatus("Brouillon enregistré sur cet appareil à "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+".");
+    if(!persistAsked){persistAsked=true;navigator.storage?.persist?.().catch(()=>{})}
+  }catch(err){
+    console.error("Sauvegarde du brouillon :",err);dirty=true;
+    setSaveStatus("Brouillon NON enregistré : exportez le pack avant de fermer la page.");
+    if(!saveFailed)toast("Sauvegarde automatique impossible ("+(err?.name==="QuotaExceededError"?"espace de stockage plein":err?.message||"erreur inconnue")+"). Exportez le pack pour ne rien perdre.");
+    saveFailed=true;
+  }
+}
+window.addEventListener("beforeunload",e=>{if(dirty){flushSave();e.preventDefault();e.returnValue=""}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")flushSave()});
+function resetPack(){
+  Object.assign(state,{name:"",description:"",coverImage:null,coverAudio:null,packId:null,packVersion:0,root:menuTemplate("Menu principal")});
+}
 function findNode(id,menu=state.root,parent=null){
   if(menu.id===id)return {node:menu,parent};
   for(const it of menu.items){
@@ -27,12 +58,12 @@ const countMenus = menu => menu.items.reduce((n,it)=>n+(it.kind==="menu"?1+count
 
 function render(){
   app.innerHTML = `
-  <header class="topbar"><div class="brandmark">A</div><div><div class="eyebrow">ATELIER LOCAL</div><h1>Atelier d'histoires</h1></div><div class="topnote">Création privée · aucun envoi de fichiers</div></header>
+  <header class="topbar"><div class="brandmark">A</div><div><div class="eyebrow">ATELIER LOCAL</div><h1>Atelier d'histoires</h1></div><div class="topnote" id="saveStatus">${esc(saveStatus)}</div></header>
   <main>
     <section class="intro"><div><p class="eyebrow">ÉDITEUR DE PACKS AUDIO</p><h2>Composez votre pack,<br><em>à votre rythme.</em></h2><p class="muted">Les images et les sons sont préparés directement dans votre navigateur.</p></div><div class="intro-stamp">STUdio<br><small>EXPORT ZIP</small></div></section>
     <section class="panel import-panel">
       <div class="section-head"><span class="step">ZIP</span><div><h3>Modifier un pack existant</h3><p>Ouvrir un pack ZIP pour retrouver ses histoires dans l'éditeur.</p></div></div>
-      <div class="import-actions"><button class="btn secondary" id="importPackBtn" type="button">📦 Ouvrir un pack ZIP</button><span class="import-status" id="importStatus">Le pack original ne sera jamais modifié.</span></div>
+      <div class="import-actions"><button class="btn secondary" id="importPackBtn" type="button">📦 Ouvrir un pack ZIP</button><button class="btn secondary" id="newPackBtn" type="button">Nouveau pack vide</button><span class="import-status" id="importStatus">Le pack original ne sera jamais modifié.</span></div>
       <input id="importPackFile" type="file" accept=".zip,application/zip" hidden>
     </section>
     <section class="panel">
@@ -195,10 +226,16 @@ function bind(){
     e.target.value="";
   });
   document.querySelector("#packName").addEventListener("input",e=>{state.name=e.target.value;updateValidation()});
-  document.querySelector("#packDescription").addEventListener("input",e=>state.description=e.target.value);
+  document.querySelector("#packDescription").addEventListener("input",e=>{state.description=e.target.value;scheduleSave()});
+  document.querySelector("#newPackBtn").addEventListener("click",async()=>{
+    if(hasContent()&&!confirm("Effacer le pack en cours et repartir de zéro ? Le brouillon enregistré sur cet appareil sera supprimé."))return;
+    clearTimeout(saveTimer);dirty=false;
+    try{await clearDraft()}catch(err){console.error(err)}
+    resetPack();setSaveStatus("Nouveau pack. Le brouillon sera enregistré automatiquement.");render();
+  });
   document.querySelector("#coverImage").addEventListener("change",async e=>{if(e.target.files[0]){state.coverImage=await loadImage(e.target.files[0]);render()}});
   document.querySelector("#coverAudio").addEventListener("change",e=>{state.coverAudio=e.target.files[0]||null;render()});
-  document.querySelector("#piperVoice").addEventListener("change",e=>{state.ttsVoice=e.target.value});
+  document.querySelector("#piperVoice").addEventListener("change",e=>{state.ttsVoice=e.target.value;scheduleSave()});
   document.querySelector("#piperTest").addEventListener("click",testPiperVoice);
   const tree=document.querySelector("#tree");
   tree.addEventListener("input",e=>{
@@ -209,7 +246,7 @@ function bind(){
   tree.addEventListener("change",async e=>{
     const el=e.target,hit=findNode(el.dataset.node);if(!hit)return;
     const node=hit.node;
-    if(el.dataset.field==="trimStart"||el.dataset.field==="trimEnd"){node[el.dataset.field]=Math.max(0,Number(el.value)||0);return}
+    if(el.dataset.field==="trimStart"||el.dataset.field==="trimEnd"){node[el.dataset.field]=Math.max(0,Number(el.value)||0);scheduleSave();return}
     const key=el.dataset.file,f=el.files?.[0];if(!key||!f)return;
     if(key==="image")node.image=await loadImage(f);
     else if(key==="audio")node.audio={file:f,url:URL.createObjectURL(f)};
@@ -308,6 +345,7 @@ function validate(){
   return errors;
 }
 function updateValidation(){
+  scheduleSave();
   const errors=validate(), box=document.querySelector("#validation");
   if(!box)return;
   box.innerHTML=errors.length?`<strong>${errors.length} point(s) à corriger</strong><ul>${errors.slice(0,8).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>${errors.length>8?`<small>Et ${errors.length-8} autre(s).</small>`:""}`:"<strong>Tout est prêt pour la génération.</strong>";
@@ -505,4 +543,18 @@ function openPreview(storyJson,zip){
   show();
 }
 function toast(msg){const t=document.querySelector("#toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),5000)}
-render();
+async function init(){
+  render();
+  try{
+    const draft=await loadDraft();
+    if(draft?.data?.root){
+      Object.assign(state,draft.data);
+      const when=new Date(draft.savedAt).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"});
+      saveStatus="Brouillon du "+when+" restauré.";
+      render();
+      if(hasContent())toast("Brouillon du "+when+" restauré. « Nouveau pack vide » pour repartir de zéro.");
+    }
+  }catch(err){console.error("Lecture du brouillon :",err);saveStatus="Brouillon illisible : la sauvegarde automatique repart de zéro."}
+  restoring=false;setSaveStatus(saveStatus);
+}
+init();
