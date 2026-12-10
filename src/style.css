@@ -212,3 +212,22 @@ details[open]>.row .chev{transform:rotate(-135deg)}
   .announce-row input{max-width:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+/* Enregistrement au micro */
+.audio-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.audio-actions .filebtn-wrap{margin-top:0}
+button.filebtn{color:var(--encre)}
+button.filebtn:hover{border-color:var(--encre)}
+.recorder{border:0;border-radius:14px;padding:24px;width:min(460px,calc(100vw - 32px));background:var(--papier);color:var(--encre);box-shadow:0 20px 60px #0004}
+.recorder::backdrop{background:#1D2B3ACC}
+.recorder h2{font-size:22px;margin-bottom:6px}
+.rec-zone{display:flex;align-items:center;gap:12px;margin:18px 0;padding:14px;border-radius:10px;background:var(--sauge);flex-wrap:wrap}
+.rec-dot{width:16px;height:16px;border-radius:50%;background:var(--ligne);flex:none}
+.recorder.live .rec-dot{background:#C4302B;animation:rec-pulse 1s ease-in-out infinite}
+.rec-time{font-family:var(--titre);font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;min-width:4ch}
+.rec-state{flex:1 1 180px;font-size:14px;color:var(--doux)}
+.rec-audio{width:100%;margin-bottom:14px}
+.rec-buttons{display:flex;flex-direction:column;gap:10px;align-items:stretch}
+.rec-buttons .link{align-self:center}
+@keyframes rec-pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.recorder.live .rec-dot{animation:none}}
