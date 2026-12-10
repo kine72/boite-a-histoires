@@ -42,3 +42,6 @@ details.item>.item-top,details.item>.item-files{margin:0 14px 14px}
 /* Aperçu : image en monochrome comme sur la boîte ; le pack exporté garde la couleur. */
 .screen-art{filter:grayscale(1) contrast(1.15)}
 @media(prefers-reduced-motion:reduce){.item-summary::before{transition:none}}
+.helplink{flex:none;color:var(--blue-dark);font-weight:700;font-size:14px;text-decoration:none;border:1px solid #dfe3ef;border-radius:10px;padding:8px 12px;background:#fff}
+.helplink:hover{background:#f0f2ff}.helplink:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media(max-width:680px){.helplink{margin-left:auto}}
