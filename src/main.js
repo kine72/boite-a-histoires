@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { synthesizePiper } from "./piper.js";
 import { saveDraft, loadDraft, clearDraft } from "./draft.js";
 import { convertAudio, isBigAudio } from "./audio.js";
+import { recordVoice, canRecord } from "./recorder.js";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
 import "@fontsource-variable/bricolage-grotesque";
@@ -115,7 +116,7 @@ function decorateFileInputs(){
 
 // Ligne « son » : écouter, générer avec Piper, ou importer un fichier.
 function soundRow(file,{tts,input,play,missing,what,optional=false}){
-  return `<div class="sound">${file?`<button class="play" type="button" ${play} aria-label="Écouter ${esc(what)}"></button><span class="sound-name">${fileLabel(file)}</span>`:`<span class="${optional?"absent":"missing"}">${esc(missing)}</span>`}<span class="sound-actions"><button class="link tts-button" type="button" ${tts}>${file?"Régénérer":"Générer"} avec Piper</button><label class="link">Importer un son<input class="file-native" type="file" accept="audio/*" ${input}></label></span></div>`;
+  return `<div class="sound">${file?`<button class="play" type="button" ${play} aria-label="Écouter ${esc(what)}"></button><span class="sound-name">${fileLabel(file)}</span>`:`<span class="${optional?"absent":"missing"}">${esc(missing)}</span>`}<span class="sound-actions"><button class="link tts-button" type="button" ${tts}>${file?"Régénérer":"Générer"} avec Piper</button><button class="link rec-button" type="button" ${tts.replace("data-tts","data-rec")}>${file?"Réenregistrer":"Enregistrer"} ma voix</button><label class="link">Importer un son<input class="file-native" type="file" accept="audio/*" ${input}></label></span></div>`;
 }
 
 async function importPack(file){
@@ -246,7 +247,7 @@ function itemMarkup(parent,item,j){
       <div class="boxes">
         <div class="box wide"><h3>Audio de l'histoire</h3>
           ${a?.file?`<audio controls preload="metadata" src="${a.url||(a.url=URL.createObjectURL(a.file))}"></audio><p class="sound-name">${fileLabel(a.file)}</p>`:`<p class="missing">Pas encore d'audio.</p>`}
-          <label class="filebtn-wrap"><input class="file-native" type="file" data-file="audio" data-node="${item.id}" accept="audio/*"><span class="filebtn">${a?.file?"Remplacer l'audio":"Choisir un fichier audio"}</span></label>
+          <div class="audio-actions"><label class="filebtn-wrap"><input class="file-native" type="file" data-file="audio" data-node="${item.id}" accept="audio/*"><span class="filebtn">${a?.file?"Remplacer l'audio":"Choisir un fichier audio"}</span></label><button class="filebtn rec-button" type="button" data-rec="story" data-node="${item.id}">● ${a?.file?"Réenregistrer au micro":"Enregistrer au micro"}</button></div>
           ${a?.file?`<div class="trim"><label>Couper au début (secondes)<input type="number" min="0" step="0.1" data-field="trimStart" data-node="${item.id}" value="${item.trimStart}"></label><label>Couper à la fin (secondes)<input type="number" min="0" step="0.1" data-field="trimEnd" data-node="${item.id}" value="${item.trimEnd}"></label></div>`:""}
         </div>
         ${titleVoiceBox(item)}${imageBox(item)}
@@ -336,10 +337,6 @@ function bind(){
     }
     render();
   });
-  app.addEventListener("click",e=>{
-    const play=e.target.closest("[data-play]");if(play){playSound(play);return}
-    const go=e.target.closest("[data-goto]");if(go)goTo(go.dataset.goto);
-  });
   tree.addEventListener("focusin",e=>{const card=e.target.closest("[data-item]");if(card&&selectedId!==card.dataset.item){selectedId=card.dataset.item;updateLive()}});
   document.querySelector("#packSection").addEventListener("focusin",()=>{if(selectedId!==null){selectedId=null;updateLive()}});
   document.querySelector("#exportBtn").addEventListener("click",exportPack);
@@ -347,6 +344,13 @@ function bind(){
   document.querySelectorAll("[data-tts]").forEach(btn=>btn.addEventListener("click",()=>generateTtsForButton(btn)));
 }
 
+
+// #app n'est jamais recréé (seul son contenu l'est) : cet écouteur est posé une seule fois, pas à chaque rendu.
+app.addEventListener("click",e=>{
+  const play=e.target.closest("[data-play]");if(play){playSound(play);return}
+  const rec=e.target.closest("[data-rec]");if(rec){recordForButton(rec);return}
+  const go=e.target.closest("[data-goto]");if(go)goTo(go.dataset.goto);
+});
 
 async function testPiperVoice(){
   const btn=document.querySelector("#piperTest"),status=document.querySelector("#piperStatus");
@@ -381,6 +385,24 @@ async function generateTtsForButton(btn){
     render();
   }catch(err){console.error(err);if(status){state.piperStatus="Erreur Piper : "+(err.message||"synthèse impossible.");status.textContent=state.piperStatus;}toast("Piper : "+(err.message||"erreur inconnue."))}
   finally{if(btn.isConnected){btn.disabled=false;btn.textContent=old}}
+}
+
+// Enregistrement au micro : même destination que Piper ou l'import d'un fichier.
+async function recordForButton(btn){
+  if(!canRecord()){toast("Ce navigateur ne permet pas d'enregistrer au micro. Essayez Chrome, Edge, Firefox ou Safari à jour.");return}
+  const type=btn.dataset.rec,node=btn.dataset.node?findNode(btn.dataset.node)?.node:null;
+  const name=t=>t?.trim()?" « "+esc(t.trim())+" »":"";
+  let what="",hint="",assign=null;
+  if(type==="cover"){what="le titre du pack";hint="Dites simplement le titre"+(state.name.trim()?" : "+name(state.name).trim():"")+".";assign=f=>state.coverAudio=f}
+  else if(type==="menu"&&node){what="l'annonce du menu";hint=node.menuText?.trim()?"Par exemple :"+name(node.menuText)+".":"";assign=f=>node.menuAudio=f}
+  else if(type==="title"&&node){what=node.kind==="menu"?"le nom du sous-menu":"le titre de l'histoire";hint="Dites simplement"+(node.title.trim()?name(node.title):" le titre")+".";assign=f=>node.titleAudio=f}
+  else if(type==="story"&&node){what="l'histoire"+name(node.title);hint="Lisez l'histoire en entier. Vous pourrez couper les silences du début et de la fin ensuite.";assign=f=>{node.audio={file:f,url:URL.createObjectURL(f)};node.trimStart=0;node.trimEnd=0}}
+  if(!assign)return;
+  const file=await recordVoice({what,hint});
+  if(!file)return;
+  assign(file);
+  render();
+  toast("Enregistrement gardé. Il sera converti en MP3 à l'export.");
 }
 
 async function loadImage(file){
