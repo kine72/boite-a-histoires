@@ -1,11 +1,11 @@
 import JSZip from "jszip";
-import * as lamejs from "@breezystack/lamejs";
 import { synthesizePiper } from "./piper.js";
+import { saveDraft, loadDraft, clearDraft } from "./draft.js";
+import { convertAudio, isBigAudio } from "./audio.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
 const state = { name:"", description:"", coverImage:null, coverAudio:null, ttsVoice:"fr_FR-siwis-medium",packId:null,packVersion:0, piperStatus:"Premier lancement : téléchargement du modèle vocal (environ 64 Mo). Il sera ensuite conservé sur cet appareil.", root:null };
-let audioContext;
 const uid = () => crypto.randomUUID();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // Toujours échappé : les noms de fichiers viennent de l'utilisateur ou du story.json d'un pack importé.
@@ -14,6 +14,36 @@ const fileLabel = f => f ? esc(f.name || "Audio généré par Piper") : "Aucun f
 const menuTemplate = (title="") => ({id:uid(),kind:"menu",title,image:null,titleAudio:null,menuText:"Choisis ton histoire",menuAudio:null,items:[]});
 const itemTemplate = () => ({id:uid(),kind:"story",title:"",image:null,titleAudio:null,audio:null,trimStart:0,trimEnd:0});
 state.root = menuTemplate("Menu principal");
+
+// Sauvegarde automatique : chaque modification est écrite dans le navigateur peu après.
+const DRAFT_KEYS=["name","description","coverImage","coverAudio","ttsVoice","packId","packVersion","root"];
+let saveTimer=null,dirty=false,restoring=true,saveStatus="Création privée : rien n'est envoyé.",saveFailed=false,persistAsked=false;
+const hasContent=()=>Boolean(state.name.trim()||state.description.trim()||state.coverImage||state.coverAudio||state.root.items.length||state.root.menuAudio);
+function setSaveStatus(text){saveStatus=text;const el=document.querySelector("#saveStatus");if(el)el.textContent=text}
+function scheduleSave(){
+  if(restoring)return;
+  dirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(flushSave,800);
+}
+async function flushSave(){
+  clearTimeout(saveTimer);if(!dirty)return;
+  dirty=false;
+  try{
+    await saveDraft(Object.fromEntries(DRAFT_KEYS.map(k=>[k,state[k]])));
+    saveFailed=false;
+    setSaveStatus("Brouillon enregistré sur cet appareil à "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+".");
+    if(!persistAsked){persistAsked=true;navigator.storage?.persist?.().catch(()=>{})}
+  }catch(err){
+    console.error("Sauvegarde du brouillon :",err);dirty=true;
+    setSaveStatus("Brouillon NON enregistré : exportez le pack avant de fermer la page.");
+    if(!saveFailed)toast("Sauvegarde automatique impossible ("+(err?.name==="QuotaExceededError"?"espace de stockage plein":err?.message||"erreur inconnue")+"). Exportez le pack pour ne rien perdre.");
+    saveFailed=true;
+  }
+}
+window.addEventListener("beforeunload",e=>{if(dirty){flushSave();e.preventDefault();e.returnValue=""}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")flushSave()});
+function resetPack(){
+  Object.assign(state,{name:"",description:"",coverImage:null,coverAudio:null,packId:null,packVersion:0,root:menuTemplate("Menu principal")});
+}
 function findNode(id,menu=state.root,parent=null){
   if(menu.id===id)return {node:menu,parent};
   for(const it of menu.items){
@@ -27,12 +57,12 @@ const countMenus = menu => menu.items.reduce((n,it)=>n+(it.kind==="menu"?1+count
 
 function render(){
   app.innerHTML = `
-  <header class="topbar"><div class="brandmark">A</div><div><div class="eyebrow">ATELIER LOCAL</div><h1>Atelier d'histoires</h1></div><div class="topnote">Création privée · aucun envoi de fichiers</div></header>
+  <header class="topbar"><div class="brandmark">A</div><div><div class="eyebrow">ATELIER LOCAL</div><h1>Atelier d'histoires</h1></div><div class="topnote" id="saveStatus">${esc(saveStatus)}</div></header>
   <main>
     <section class="intro"><div><p class="eyebrow">ÉDITEUR DE PACKS AUDIO</p><h2>Composez votre pack,<br><em>à votre rythme.</em></h2><p class="muted">Les images et les sons sont préparés directement dans votre navigateur.</p></div><div class="intro-stamp">STUdio<br><small>EXPORT ZIP</small></div></section>
     <section class="panel import-panel">
       <div class="section-head"><span class="step">ZIP</span><div><h3>Modifier un pack existant</h3><p>Ouvrir un pack ZIP pour retrouver ses histoires dans l'éditeur.</p></div></div>
-      <div class="import-actions"><button class="btn secondary" id="importPackBtn" type="button">📦 Ouvrir un pack ZIP</button><span class="import-status" id="importStatus">Le pack original ne sera jamais modifié.</span></div>
+      <div class="import-actions"><button class="btn secondary" id="importPackBtn" type="button">📦 Ouvrir un pack ZIP</button><button class="btn secondary" id="newPackBtn" type="button">Nouveau pack vide</button><span class="import-status" id="importStatus">Le pack original ne sera jamais modifié.</span></div>
       <input id="importPackFile" type="file" accept=".zip,application/zip" hidden>
     </section>
     <section class="panel">
@@ -195,10 +225,16 @@ function bind(){
     e.target.value="";
   });
   document.querySelector("#packName").addEventListener("input",e=>{state.name=e.target.value;updateValidation()});
-  document.querySelector("#packDescription").addEventListener("input",e=>state.description=e.target.value);
+  document.querySelector("#packDescription").addEventListener("input",e=>{state.description=e.target.value;scheduleSave()});
+  document.querySelector("#newPackBtn").addEventListener("click",async()=>{
+    if(hasContent()&&!confirm("Effacer le pack en cours et repartir de zéro ? Le brouillon enregistré sur cet appareil sera supprimé."))return;
+    clearTimeout(saveTimer);dirty=false;
+    try{await clearDraft()}catch(err){console.error(err)}
+    resetPack();setSaveStatus("Nouveau pack. Le brouillon sera enregistré automatiquement.");render();
+  });
   document.querySelector("#coverImage").addEventListener("change",async e=>{if(e.target.files[0]){state.coverImage=await loadImage(e.target.files[0]);render()}});
-  document.querySelector("#coverAudio").addEventListener("change",e=>{state.coverAudio=e.target.files[0]||null;render()});
-  document.querySelector("#piperVoice").addEventListener("change",e=>{state.ttsVoice=e.target.value});
+  document.querySelector("#coverAudio").addEventListener("change",e=>{state.coverAudio=e.target.files[0]||null;warnBig(state.coverAudio);render()});
+  document.querySelector("#piperVoice").addEventListener("change",e=>{state.ttsVoice=e.target.value;scheduleSave()});
   document.querySelector("#piperTest").addEventListener("click",testPiperVoice);
   const tree=document.querySelector("#tree");
   tree.addEventListener("input",e=>{
@@ -209,10 +245,10 @@ function bind(){
   tree.addEventListener("change",async e=>{
     const el=e.target,hit=findNode(el.dataset.node);if(!hit)return;
     const node=hit.node;
-    if(el.dataset.field==="trimStart"||el.dataset.field==="trimEnd"){node[el.dataset.field]=Math.max(0,Number(el.value)||0);return}
+    if(el.dataset.field==="trimStart"||el.dataset.field==="trimEnd"){node[el.dataset.field]=Math.max(0,Number(el.value)||0);scheduleSave();return}
     const key=el.dataset.file,f=el.files?.[0];if(!key||!f)return;
     if(key==="image")node.image=await loadImage(f);
-    else if(key==="audio")node.audio={file:f,url:URL.createObjectURL(f)};
+    else if(key==="audio"){node.audio={file:f,url:URL.createObjectURL(f)};warnBig(f)}
     else node[key]=f;
     render();
   });
@@ -308,33 +344,13 @@ function validate(){
   return errors;
 }
 function updateValidation(){
+  scheduleSave();
   const errors=validate(), box=document.querySelector("#validation");
   if(!box)return;
   box.innerHTML=errors.length?`<strong>${errors.length} point(s) à corriger</strong><ul>${errors.slice(0,8).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>${errors.length>8?`<small>Et ${errors.length-8} autre(s).</small>`:""}`:"<strong>Tout est prêt pour la génération.</strong>";
   box.className="validation "+(errors.length?"invalid":"valid");
 }
 
-function getCtx(){if(!audioContext)audioContext=new AudioContext();return audioContext}
-async function encodeMp3(file,trimStart=0,trimEnd=0){
-  const ctx=getCtx(), raw=await file.arrayBuffer(), decoded=await ctx.decodeAudioData(raw.slice(0));
-  const start=Math.min(decoded.duration,Math.max(0,trimStart)), end=Math.max(start,decoded.duration-Math.max(0,trimEnd));
-  if(end-start<0.15)throw new Error(`La coupe retire presque tout l'audio : ${file.name}`);
-  const length=Math.floor((end-start)*44100);
-  const offline=new OfflineAudioContext(1,length,44100);
-  const source=offline.createBufferSource();source.buffer=decoded;
-  const gain=offline.createGain();gain.gain.value=1;
-  source.connect(gain);gain.connect(offline.destination);source.start(0,start,end-start);
-  const rendered=await offline.startRendering(), samples=rendered.getChannelData(0);
-  const encoder=new lamejs.Mp3Encoder(1,44100,128), chunks=[], frame=1152;
-  for(let i=0;i<samples.length;i+=frame){
-    const block=samples.subarray(i,Math.min(i+frame,samples.length));
-    const pcm=new Int16Array(block.length);
-    for(let j=0;j<block.length;j++)pcm[j]=Math.max(-32768,Math.min(32767,Math.round(block[j]*32767)));
-    const data=encoder.encodeBuffer(pcm);if(data.length)chunks.push(new Uint8Array(data));
-  }
-  const endData=encoder.flush();if(endData.length)chunks.push(new Uint8Array(endData));
-  return new Blob(chunks,{type:"audio/mpeg"});
-}
 async function sha1(blob){
   const bytes=await blob.arrayBuffer(), hash=await crypto.subtle.digest("SHA-1",bytes);
   return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,"0")).join("");
@@ -355,12 +371,23 @@ function action(name,type,options,groupId){return {id:uid(),name,type,groupId,op
 function transition(a,index=0){return {actionNode:a.id,optionIndex:index}}
 
 
-async function preparePack({forExport=false}={}){
+async function preparePack({forExport=false,onProgress=()=>{}}={}){
   const errors=validate();updateValidation();if(errors.length)throw new Error("Corrigez les points signalés avant de continuer.");
   const zip=new JSZip();
   const imageAsset=async img=>{if(!img)return null;return await addAsset(zip,img.blob,img.ext||".png")};
-  const audioAsset=async (file,a=0,b=0)=>{if(!file)return null;return await addAsset(zip,await encodeMp3(file,a,b),".mp3")};
-  const coverImg=await imageAsset(state.coverImage),coverSound=await audioAsset(state.coverAudio);
+  const countAudio=menu=>(menu.menuAudio?1:0)+menu.items.reduce((n,it)=>n+(it.titleAudio?1:0)+(it.kind==="menu"?countAudio(it):(it.audio?.file?1:0)),0);
+  const totalAudio=(state.coverAudio?1:0)+countAudio(state.root);let doneAudio=0;
+  const audioAsset=async (file,label,a=0,b=0)=>{
+    if(!file)return null;
+    const report=p=>onProgress("Conversion audio "+(doneAudio+1)+"/"+totalAudio+(p>0?" ("+Math.round(p*100)+" %)":"")+" : "+label);
+    report(0);
+    let mp3;
+    try{mp3=await convertAudio(file,{trimStart:a,trimEnd:b,onProgress:report})}
+    catch(err){throw new Error("Audio illisible ou trop lourd : "+label+" ("+(err?.message||"erreur de décodage")+").")}
+    doneAudio++;
+    return await addAsset(zip,mp3,".mp3");
+  };
+  const coverImg=await imageAsset(state.coverImage),coverSound=await audioAsset(state.coverAudio,"titre du pack");
   const stages=[],actions=[];
   let col=0;
   if(!state.packId)state.packId=uid();
@@ -372,12 +399,12 @@ async function preparePack({forExport=false}={}){
   // home : transition du bouton Maison depuis ce menu (null = couverture), up : retour au menu parent.
   const buildMenu=async(menu,depth,home)=>{
     const group=menu.id,y=depth*3+1,entries=[];
-    for(const it of menu.items)entries.push({it,image:await imageAsset(it.image),titleAudio:await audioAsset(it.titleAudio)});
+    for(const it of menu.items)entries.push({it,image:await imageAsset(it.image),titleAudio:await audioAsset(it.titleAudio,"titre de « "+(it.title.trim()||"sans titre")+" »")});
     const options=entries.map(e=>stage({name:e.it.title.trim(),type:"menu.optionstage",image:e.image,audio:e.titleAudio,controls:controls(true,true,true,false,false),groupId:group,home,x:col++,y:y+1}));
     const choose=action(depth?"Choix : "+menu.title.trim():"Choix des contenus","menu.optionsaction",options,group);
     actions.push(choose);
     let entry=choose;
-    const prompt=await audioAsset(menu.menuAudio);
+    const prompt=await audioAsset(menu.menuAudio,"annonce de « "+(depth?menu.title.trim():"Menu principal")+" »");
     if(prompt){
       const q=stage({name:depth?"Annonce : "+menu.title.trim():"Annonce",type:"menu.questionstage",audio:prompt,controls:controls(false,false,false,false,true),groupId:group,x:col,y});
       q.okTransition=transition(choose);
@@ -388,7 +415,7 @@ async function preparePack({forExport=false}={}){
     for(let i=0;i<entries.length;i++){
       const {it}=entries[i],back=transition(choose,i);
       if(it.kind==="menu"){options[i].okTransition=transition(await buildMenu(it,depth+1,back));continue}
-      const s=stage({name:it.title.trim(),type:"story",audio:await audioAsset(it.audio.file,it.trimStart,it.trimEnd),controls:controls(false,false,true,true,true),x:col++,y:y+2});
+      const s=stage({name:it.title.trim(),type:"story",audio:await audioAsset(it.audio.file,"« "+it.title.trim()+" »",it.trimStart,it.trimEnd),controls:controls(false,false,true,true,true),x:col++,y:y+2});
       s.groupId=s.uuid;s.okTransition=back;s.homeTransition=back;
       const a=action("Lecture : "+it.title.trim(),"story.storyaction",[s],s.uuid);
       actions.push(a);stages.push(s);options[i].okTransition=transition(a);
@@ -407,7 +434,8 @@ async function preparePack({forExport=false}={}){
 async function exportPack(){
   const btn=document.querySelector("#exportBtn");btn.disabled=true;btn.textContent="Préparation de l'archive…";
   try{
-    const {zip}=await preparePack({forExport:true});
+    const {zip}=await preparePack({forExport:true,onProgress:t=>btn.textContent=t});
+    btn.textContent="Compression du ZIP…";
     const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE",compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob),a=document.createElement("a");
     a.href=url;a.download=(state.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"")||"pack")+".zip";a.click();
@@ -418,7 +446,7 @@ async function exportPack(){
 
 async function previewPack(){
   const btn=document.querySelector("#previewBtn");btn.disabled=true;btn.textContent="Préparation de l'aperçu…";
-  try{const {zip,storyJson}=await preparePack();openPreview(storyJson,zip)}
+  try{const {zip,storyJson}=await preparePack({onProgress:t=>btn.textContent=t});openPreview(storyJson,zip)}
   catch(err){console.error(err);toast("Aperçu impossible : "+(err.message||"erreur de préparation."))}
   finally{btn.disabled=false;btn.textContent="▶ Prévisualiser la boîte"}
 }
@@ -504,5 +532,20 @@ function openPreview(storyJson,zip){
   overlay.querySelector("#devicePause").addEventListener("click",pause);
   show();
 }
+function warnBig(f){if(isBigAudio(f))setTimeout(()=>toast("« "+f.name+" » pèse "+Math.round(f.size/1048576)+" Mo : la conversion peut saturer la mémoire d'une tablette ou d'un téléphone. Préférez un ordinateur, ou découpez le fichier."),50)}
 function toast(msg){const t=document.querySelector("#toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),5000)}
-render();
+async function init(){
+  render();
+  try{
+    const draft=await loadDraft();
+    if(draft?.data?.root){
+      Object.assign(state,draft.data);
+      const when=new Date(draft.savedAt).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"});
+      saveStatus="Brouillon du "+when+" restauré.";
+      render();
+      if(hasContent())toast("Brouillon du "+when+" restauré. « Nouveau pack vide » pour repartir de zéro.");
+    }
+  }catch(err){console.error("Lecture du brouillon :",err);saveStatus="Brouillon illisible : la sauvegarde automatique repart de zéro."}
+  restoring=false;setSaveStatus(saveStatus);
+}
+init();
