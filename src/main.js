@@ -57,7 +57,7 @@ const countMenus = menu => menu.items.reduce((n,it)=>n+(it.kind==="menu"?1+count
 
 function render(){
   app.innerHTML = `
-  <header class="topbar"><div class="brandmark">A</div><div><div class="eyebrow">ATELIER LOCAL</div><h1>Atelier d'histoires</h1></div><div class="topnote" id="saveStatus">${esc(saveStatus)}</div></header>
+  <header class="topbar"><div class="brandmark">A</div><div><div class="eyebrow">ATELIER LOCAL</div><h1>Atelier d'histoires</h1></div><div class="topnote" id="saveStatus">${esc(saveStatus)}</div><a class="helplink" href="mode-emploi/">Mode d'emploi</a></header>
   <main>
     <section class="intro"><div><p class="eyebrow">ÉDITEUR DE PACKS AUDIO</p><h2>Composez votre pack,<br><em>à votre rythme.</em></h2><p class="muted">Les images et les sons sont préparés directement dans votre navigateur.</p></div><div class="intro-stamp">STUdio<br><small>EXPORT ZIP</small></div></section>
     <section class="panel import-panel">
