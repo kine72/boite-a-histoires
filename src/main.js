@@ -4,11 +4,12 @@ import { synthesizePiper } from "./piper.js";
 import "./style.css";
 
 const app = document.querySelector("#app");
-const state = { name:"", description:"", coverImage:null, coverAudio:null, ttsVoice:"fr_FR-siwis-medium", piperStatus:"Premier lancement : téléchargement du modèle vocal (environ 64 Mo). Il sera ensuite conservé sur cet appareil.", root:null };
+const state = { name:"", description:"", coverImage:null, coverAudio:null, ttsVoice:"fr_FR-siwis-medium",packId:null,packVersion:0, piperStatus:"Premier lancement : téléchargement du modèle vocal (environ 64 Mo). Il sera ensuite conservé sur cet appareil.", root:null };
 let audioContext;
 const uid = () => crypto.randomUUID();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fileLabel = f => f ? (f.name || "Audio généré par Piper") : "Aucun fichier";
+// Toujours échappé : les noms de fichiers viennent de l'utilisateur ou du story.json d'un pack importé.
+const fileLabel = f => f ? esc(f.name || "Audio généré par Piper") : "Aucun fichier";
 // Arborescence du pack : un menu contient des histoires et des sous-menus, imbriqués à volonté.
 const menuTemplate = (title="") => ({id:uid(),kind:"menu",title,image:null,titleAudio:null,menuText:"Choisis ton histoire",menuAudio:null,items:[]});
 const itemTemplate = () => ({id:uid(),kind:"story",title:"",image:null,titleAudio:null,audio:null,trimStart:0,trimEnd:0});
@@ -37,7 +38,7 @@ function render(){
     <section class="panel">
       <div class="section-head"><span class="step">01</span><div><h3>Le pack</h3><p>Informations générales et écran d'accueil</p></div></div>
       <div class="grid two">
-        <div class="pack-title-field"><label for="packName">Titre du pack *<input id="packName" value="${esc(state.name)}" placeholder="Ex. : Les aventures de Bluey"></label><p class="field-help">Ce texte sera affiché sur la couverture et prononcé à voix haute.</p><button class="btn primary tts-button" data-tts="cover">✦ Générer l’annonce vocale avec Piper</button><div class="fileline title-audio-status">${state.coverAudio ? "✓ Voix du titre prête : "+esc(fileLabel(state.coverAudio)) : "Aucune voix générée pour le moment."}</div><label class="manual-audio">Ou importer un enregistrement existant<input id="coverAudio" type="file" accept="audio/*"></label></div>
+        <div class="pack-title-field"><label for="packName">Titre du pack *<input id="packName" value="${esc(state.name)}" placeholder="Ex. : Les aventures de Bluey"></label><p class="field-help">Ce texte sera affiché sur la couverture et prononcé à voix haute.</p><button class="btn primary tts-button" data-tts="cover">✦ Générer l’annonce vocale avec Piper</button><div class="fileline title-audio-status">${state.coverAudio ? "✓ Voix du titre prête : "+fileLabel(state.coverAudio) : "Aucune voix générée pour le moment."}</div><label class="manual-audio">Ou importer un enregistrement existant<input id="coverAudio" type="file" accept="audio/*"></label></div>
         <label>Description<textarea id="packDescription" rows="2" placeholder="Facultatif">${esc(state.description)}</textarea></label>
         <div class="upload"><label>Image de couverture *<input id="coverImage" type="file" accept="image/*"></label><small>Recadrage centré automatique en 320 × 240, couleur conservée.</small><div class="fileline">${fileLabel(state.coverImage?.file)}</div>${state.coverImage?.url ? `<img class="thumb" src="${state.coverImage.url}" alt="Couverture">` : ""}</div>
         
@@ -82,15 +83,17 @@ async function importPack(file){
     const stages=storyJson.stageNodes,actions=storyJson.actionNodes;
     const byId=new Map(stages.map(stage=>[stage.uuid,stage]));
     const actionById=new Map(actions.map(a=>[a.id,a]));
+    let missing=0;
     const assetBlob=async name=>{if(!name)return null;const entry=zip.file("assets/"+name);return entry?await entry.async("blob"):null};
     const asFile=async(name,fallbackName,type)=>{
-      const blob=await assetBlob(name);if(!blob)return null;
+      const blob=await assetBlob(name);if(!blob){if(name)missing++;return null}
       const filename=String(name||fallbackName).split("/").pop()||fallbackName;
       return new File([blob],filename,{type:blob.type||type||"application/octet-stream"});
     };
-    const asImage=async name=>{
+    const asImage=async(name,{coverFallback=false}={})=>{
       let blob=await assetBlob(name),filename=name;
-      if(!blob){const thumb=zip.file("thumbnail.png");if(thumb){blob=await thumb.async("blob");filename="thumbnail.png"}}
+      if(name&&!blob)missing++;
+      if(!blob&&coverFallback){const thumb=zip.file("thumbnail.png");if(thumb){blob=await thumb.async("blob");filename="thumbnail.png"}}
       if(!blob)return null;
       filename=String(filename||"couverture.png").split("/").pop();
       const ext=(filename.match(/\.(png|jpe?g|bmp)$/i)?.[0]||".png").toLowerCase();
@@ -103,7 +106,8 @@ async function importPack(file){
     // Écran atteint par une transition (action + index d'option).
     const target=tr=>{const a=tr&&actionById.get(tr.actionNode);return a?byId.get(a.options?.[tr.optionIndex||0])||null:null};
     let skipped=0;
-    const storyItem=async(option,story)=>({...itemTemplate(),title:option?.name||story?.name||"Sans titre",image:option?await asImage(option.image):null,titleAudio:option?await asFile(option.audio,"titre.mp3","audio/mpeg"):null,audio:story?.audio?{file:await asFile(story.audio,"histoire.mp3","audio/mpeg")}:null});
+    const storyAudio=async story=>{const f=story?.audio?await asFile(story.audio,"histoire.mp3","audio/mpeg"):null;return f?{file:f}:null};
+    const storyItem=async(option,story)=>({...itemTemplate(),title:option?.name||story?.name||"Sans titre",image:option?await asImage(option.image):null,titleAudio:option?await asFile(option.audio,"titre.mp3","audio/mpeg"):null,audio:await storyAudio(story)});
     // Reconstruit un menu à partir de l'écran qui l'ouvre (annonce vocale ou directement la liste des options).
     const readMenu=async(entry,menu,visited)=>{
       let optionsActionId=null;
@@ -130,11 +134,13 @@ async function importPack(file){
     else if(first)root.items.push(await storyItem(null,first));
     state.name=storyJson.title||file.name.replace(/\.zip$/i,"");
     state.description=storyJson.description||"";
-    state.coverImage=await asImage(cover.image);state.coverAudio=await asFile(cover.audio,"titre-pack.mp3","audio/mpeg");
+    state.coverImage=await asImage(cover.image,{coverFallback:true});
+    // Même identifiant et version suivante : Lunii-QT reconnaît le pack mis à jour au lieu d'en créer un nouveau.
+    state.packId=cover.uuid||null;state.packVersion=Number(storyJson.version)||1;state.coverAudio=await asFile(cover.audio,"titre-pack.mp3","audio/mpeg");
     state.root=root;
     render();
     const refreshedStatus=document.querySelector("#importStatus");
-    if(refreshedStatus)refreshedStatus.textContent="Pack ouvert : "+countStories(root)+" contenu(s) et "+countMenus(root)+" sous-menu(s) récupérés, arborescence conservée."+(skipped?" "+skipped+" option(s) de retour ignorée(s).":"")+" Le ZIP original est intact.";
+    if(refreshedStatus)refreshedStatus.textContent="Pack ouvert : "+countStories(root)+" contenu(s) et "+countMenus(root)+" sous-menu(s) récupérés, arborescence conservée."+(skipped?" "+skipped+" option(s) de retour ignorée(s).":"")+(missing?" Attention : "+missing+" fichier(s) cité(s) dans story.json absent(s) du ZIP, à rajouter avant l'export.":"")+" Le ZIP original est intact.";
     toast("Pack ZIP chargé dans l'éditeur.");
   }catch(error){
     console.error("Import du pack ZIP :",error);
@@ -147,7 +153,7 @@ function nodeActions(id,j,count){
   return `<div class="inline-actions"><button class="iconbtn" data-action="up" data-node="${id}" title="Monter" ${j===0?"disabled":""}>↑</button><button class="iconbtn" data-action="down" data-node="${id}" title="Descendre" ${j===count-1?"disabled":""}>↓</button><button class="iconbtn danger" data-action="del" data-node="${id}" title="Supprimer">×</button></div>`;
 }
 function titleAndImageMarkup(node,label){
-  return `<div class="upload"><strong>Voix automatique du titre</strong><small>Le texte saisi juste au-dessus sera prononcé par la voix Piper sélectionnée.</small><button class="btn primary tts-button" data-tts="title" data-node="${node.id}" type="button">✦ Générer « ${esc(node.title||label)} » avec Piper</button><div class="fileline">${node.titleAudio ? "✓ Voix du titre prête : "+esc(fileLabel(node.titleAudio)) : "Aucune voix générée."}</div><label class="manual-audio">Ou importer un enregistrement existant<input type="file" data-file="titleAudio" data-node="${node.id}" accept="audio/*"></label></div>
+  return `<div class="upload"><strong>Voix automatique du titre</strong><small>Le texte saisi juste au-dessus sera prononcé par la voix Piper sélectionnée.</small><button class="btn primary tts-button" data-tts="title" data-node="${node.id}" type="button">✦ Générer « ${esc(node.title||label)} » avec Piper</button><div class="fileline">${node.titleAudio ? "✓ Voix du titre prête : "+fileLabel(node.titleAudio) : "Aucune voix générée."}</div><label class="manual-audio">Ou importer un enregistrement existant<input type="file" data-file="titleAudio" data-node="${node.id}" accept="audio/*"></label></div>
       <div class="upload"><label>Image *<input type="file" data-file="image" data-node="${node.id}" accept="image/*"></label><small>Conversion automatique en 320 × 240 RGB.</small><div class="fileline">${fileLabel(node.image?.file)}</div>${node.image?.url ? `<img class="thumb smallthumb" src="${node.image.url}" alt="">` : ""}</div>`;
 }
 
@@ -349,7 +355,7 @@ function action(name,type,options,groupId){return {id:uid(),name,type,groupId,op
 function transition(a,index=0){return {actionNode:a.id,optionIndex:index}}
 
 
-async function preparePack(){
+async function preparePack({forExport=false}={}){
   const errors=validate();updateValidation();if(errors.length)throw new Error("Corrigez les points signalés avant de continuer.");
   const zip=new JSZip();
   const imageAsset=async img=>{if(!img)return null;return await addAsset(zip,img.blob,img.ext||".png")};
@@ -357,7 +363,10 @@ async function preparePack(){
   const coverImg=await imageAsset(state.coverImage),coverSound=await audioAsset(state.coverAudio);
   const stages=[],actions=[];
   let col=0;
+  if(!state.packId)state.packId=uid();
+  const version=forExport?state.packVersion+1:Math.max(1,state.packVersion);
   const cover=stage({name:"Couverture",type:"cover",image:coverImg,audio:coverSound,controls:controls(true,true,false,false,false),squareOne:true,x:0,y:0});
+  cover.uuid=state.packId;
   stages.push(cover);
   // Construit un menu (annonce + liste d'options) et renvoie l'action qui l'ouvre.
   // home : transition du bouton Maison depuis ce menu (null = couverture), up : retour au menu parent.
@@ -388,19 +397,20 @@ async function preparePack(){
   };
   cover.okTransition=transition(await buildMenu(state.root,0,null));
   const cleanStages=stages.map(s=>({uuid:s.uuid,name:s.name,type:s.type,groupId:s.groupId,position:s.position,...(s.squareOne?{squareOne:true}:{}),image:s.image,audio:s.audio,okTransition:s.okTransition,homeTransition:s.homeTransition,controlSettings:s.controlSettings}));
-  const storyJson={format:"v1",title:state.name.trim(),...(state.description.trim()?{description:state.description.trim()}:{}),version:1,nightModeAvailable:false,stageNodes:cleanStages,actionNodes:actions};
+  const storyJson={format:"v1",title:state.name.trim(),...(state.description.trim()?{description:state.description.trim()}:{}),version,nightModeAvailable:false,stageNodes:cleanStages,actionNodes:actions};
   zip.file("story.json",JSON.stringify(storyJson,null,2));
   zip.file("thumbnail.png",state.coverImage.blob);
+  if(forExport)state.packVersion=version;
   return {zip,storyJson};
 }
 
 async function exportPack(){
   const btn=document.querySelector("#exportBtn");btn.disabled=true;btn.textContent="Préparation de l'archive…";
   try{
-    const {zip}=await preparePack();
+    const {zip}=await preparePack({forExport:true});
     const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE",compressionOptions:{level:6}});
     const url=URL.createObjectURL(blob),a=document.createElement("a");
-    a.href=url;a.download=(state.name.trim().toLowerCase().replace(/[^a-z0-9-_]+/g,"-")||"pack")+".zip";a.click();
+    a.href=url;a.download=(state.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"")||"pack")+".zip";a.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);toast("Archive ZIP générée.");
   }catch(err){console.error(err);toast("Erreur : "+(err.message||"impossible de générer le pack."))}
   finally{btn.disabled=false;btn.innerHTML='Préparer et télécharger le pack ZIP <span>↗</span>'}
