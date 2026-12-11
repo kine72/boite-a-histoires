@@ -69,6 +69,7 @@ function render(){
     <button class="ghost" id="importPackBtn" type="button">Ouvrir un pack</button>
     <button class="ghost" id="newPackBtn" type="button">Nouveau pack</button>
     <a class="ghost" href="mode-emploi/">Mode d'emploi</a>
+    <a class="ghost" href="https://kine72.github.io/lecteur-histoires-android/" target="_blank" rel="noopener">Lecteur Android</a>
     <input id="importPackFile" type="file" accept=".zip,application/zip" hidden>
   </header>
   <div class="layout">
