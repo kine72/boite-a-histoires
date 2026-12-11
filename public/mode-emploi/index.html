@@ -29,6 +29,9 @@ nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--lilac);outline:no
 @media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
 html{scroll-padding-top:72px;scroll-behavior:smooth}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.sub{font-size:19px;margin:20px 0 8px}
+code{font-size:.92em;background:var(--lilac);padding:1px 5px;border-radius:4px}
+.step a{color:var(--blue2);text-underline-offset:3px}
 .prep{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:18px}
 .prep div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
 .prep b{display:block;font-family:"Bricolage Grotesque";font-size:17px}
@@ -104,7 +107,7 @@ footer{color:var(--mut);font-size:14px;text-align:center}
 </header>
 
 <nav class="scroll" aria-label="Étapes">
- <a href="#prep">Avant de commencer</a><a href="#e1">1. Le pack</a><a href="#e2">2. La voix</a><a href="#e3">3. Le menu</a><a href="#e4">4. Les histoires</a><a href="#e5">5. Les sous-menus</a><a href="#e6">6. L'aperçu</a><a href="#e7">7. Exporter et transférer</a><a href="#faq">Questions</a>
+ <a href="#prep">Avant de commencer</a><a href="#e1">1. Le pack</a><a href="#e2">2. La voix</a><a href="#e3">3. Le menu</a><a href="#e4">4. Les histoires</a><a href="#e5">5. Les sous-menus</a><a href="#e6">6. L'aperçu</a><a href="#e7">7. Exporter et transférer</a><a href="#lunii-qt">Installer Lunii-QT</a><a href="#faq">Questions</a>
 </nav>
 
 <main class="band"><div class="wrap">
@@ -207,15 +210,24 @@ footer{color:var(--mut);font-size:14px;text-align:center}
  <div>
   <h2>Exportez, puis transférez sur la boîte</h2>
   <p>Cliquez sur <b>Exporter le pack</b>, en bas à droite. S'il manque quelque chose, la liste <b>Avant d'exporter</b> le dit, et un clic sur une ligne vous emmène au bon endroit. Sinon, le bouton affiche la conversion de chaque son, puis un fichier .zip arrive dans vos téléchargements. <b>Ne l'ouvrez pas, ne le décompressez pas.</b></p>
-  <p>Pour le mettre sur la boîte :</p>
+  <h3 class="sub" id="lunii-qt">Installer Lunii-QT (une seule fois)</h3>
+  <p><b>Lunii-QT</b> est un logiciel libre et gratuit qui transfère le pack sur la boîte. Téléchargez-le uniquement sur sa <a href="https://github.com/o-daneel/Lunii.QT/releases/latest" rel="noopener">page officielle de téléchargement</a>, rubrique <b>Assets</b> en bas de la page. Le numéro de version dans le nom du fichier change à chaque mise à jour : prenez celui de la page.</p>
   <ul>
-   <li>branchez la boîte à l'ordinateur avec son câble ;</li>
-   <li>ouvrez <b>Lunii-QT</b> (logiciel libre et gratuit) ;</li>
-   <li><b>s'il s'agit d'un pack modifié</b>, supprimez d'abord l'ancienne version de la boîte dans Lunii-QT ;</li>
-   <li>importez le fichier .zip, attendez la fin, débranchez proprement.</li>
+   <li><b>Windows</b> : le fichier qui se termine par <code>-win64.msi</code>. Double-cliquez dessus et suivez l'installation. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur <b>Informations complémentaires</b>, puis <b>Exécuter quand même</b>.</li>
+   <li><b>Mac avec puce Apple</b> (M1, M2, M3… : menu Pomme &gt; <b>À propos de ce Mac</b>) : le fichier qui se termine par <code>-MacOs-arm64.dmg</code>.</li>
+   <li><b>Mac avec processeur Intel</b> : le fichier qui se termine par <code>-MacOs-x86_64.dmg</code>.</li>
   </ul>
-  <div class="tip">Pack modifié = toujours effacer l'ancien avant d'importer le nouveau. Sinon, vous risquez de vous retrouver avec deux fois le même pack.</div>
-  <div class="warn">Étape à confirmer : la manipulation exacte dans Lunii-QT sera décrite après le premier test sur une vraie boîte.</div>
+  <p>Sur Mac, ouvrez le .dmg et glissez Lunii-QT dans <b>Applications</b>. Au premier lancement, le Mac bloque l'application : cliquez sur <b>OK</b>, ouvrez <b>Réglages Système &gt; Confidentialité et sécurité</b> (<b>Préférences Système &gt; Sécurité et confidentialité &gt; Général</b> sur les anciens Mac), cliquez sur <b>Ouvrir quand même</b>, puis sur <b>Ouvrir</b>.</p>
+  <p>Si le menu <b>Outils</b> de Lunii-QT affiche <b>FFMPEG Absent</b>, cliquez dessus : le composant audio dont il a besoin se télécharge tout seul.</p>
+  <h3 class="sub">Transférer le pack</h3>
+  <ul>
+   <li>branchez la boîte à l'ordinateur avec son câble, puis ouvrez <b>Lunii-QT</b> : la liste des packs de la boîte s'affiche ;</li>
+   <li><b>s'il s'agit d'un pack modifié</b>, sélectionnez d'abord l'ancienne version dans la liste et supprimez-la ;</li>
+   <li>importez le fichier .zip (raccourci <b>Ctrl+I</b> sous Windows) et attendez la fin du transfert ;</li>
+   <li>éjectez la boîte proprement avant de la débrancher.</li>
+  </ul>
+  <div class="warn"><b>Pack modifié : effacez toujours l'ancien avant d'importer le nouveau.</b> Sinon, vous risquez de vous retrouver avec deux fois le même pack sur la boîte.</div>
+  <div class="tip">Testé le 11/12/2026 sur une vraie boîte : un pack créé avec l'Atelier s'importe et se lit normalement.</div>
  </div>
  <figure class="shot"><img src="img/e7.webp" alt="La colonne de droite : aperçu, test du parcours, « Prêt à exporter » et le bouton Exporter." loading="lazy"><figcaption>Quand tout est rempli, la colonne de droite affiche « Prêt à exporter ».</figcaption></figure>
 </section>
