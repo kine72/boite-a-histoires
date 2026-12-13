@@ -120,12 +120,8 @@ function soundRow(file,{tts,input,play,missing,what,optional=false}){
   return `<div class="sound">${file?`<button class="play" type="button" ${play} aria-label="Écouter ${esc(what)}"></button><span class="sound-name">${fileLabel(file)}</span>`:`<span class="${optional?"absent":"missing"}">${esc(missing)}</span>`}<span class="sound-actions"><button class="link tts-button" type="button" ${tts}>${file?"Régénérer":"Générer"} avec Piper</button><button class="link rec-button" type="button" ${tts.replace("data-tts","data-rec")}>${file?"Réenregistrer":"Enregistrer"} ma voix</button><label class="link">Importer un son<input class="file-native" type="file" accept="audio/*" ${input}></label></span></div>`;
 }
 
-async function importPack(file){
-  const status=document.querySelector("#importStatus");
-  const hasDraft=state.name.trim()||state.coverImage||state.coverAudio||state.root.items.length;
-  if(hasDraft&&!confirm("Ouvrir ce pack remplacera le contenu actuellement présent dans l'éditeur. Continuer ?"))return;
-  try{
-    status.textContent="Lecture et analyse du pack ZIP…";
+// Lit un pack STUdio (.zip) et le reconstruit en arbre, sans toucher à l'éditeur.
+async function readPackZip(file){
     const zip=await JSZip.loadAsync(file);
     const storyEntry=zip.file("story.json");
     if(!storyEntry)throw new Error("Ce ZIP ne contient pas de story.json. Il ne semble pas s'agir d'un pack STUdio.");
@@ -183,15 +179,31 @@ async function importPack(file){
     const first=target(cover.okTransition);
     if(first&&(first.type==="menu.questionstage"||first.type==="menu.optionstage"))await readMenu(first,root,new Set());
     else if(first)root.items.push(await storyItem(null,first));
-    state.name=storyJson.title||file.name.replace(/\.zip$/i,"");
-    state.description=storyJson.description||"";
-    state.coverImage=await asImage(cover.image,{coverFallback:true});
+    return {
+      title:storyJson.title||file.name.replace(/\.zip$/i,""),
+      description:storyJson.description||"",
+      coverImage:await asImage(cover.image,{coverFallback:true}),
+      coverAudio:await asFile(cover.audio,"titre-pack.mp3","audio/mpeg"),
+      packId:cover.uuid||null,version:Number(storyJson.version)||1,
+      root,skipped,missing
+    };
+}
+const importReport=(p,verb)=>verb+" : "+countStories(p.root)+" contenu(s) et "+countMenus(p.root)+" sous-menu(s) récupérés, arborescence conservée."+(p.skipped?" "+p.skipped+" option(s) de retour ignorée(s).":"")+(p.missing?" Attention : "+p.missing+" fichier(s) cité(s) dans story.json absent(s) du ZIP, à rajouter avant l'export.":"")+" Le ZIP original est intact.";
+
+async function importPack(file){
+  const status=document.querySelector("#importStatus");
+  const hasDraft=state.name.trim()||state.coverImage||state.coverAudio||state.root.items.length;
+  if(hasDraft&&!confirm("Ouvrir ce pack remplacera le contenu actuellement présent dans l'éditeur. Continuer ?"))return;
+  try{
+    status.textContent="Lecture et analyse du pack ZIP…";
+    const p=await readPackZip(file);
+    state.name=p.title;state.description=p.description;state.coverImage=p.coverImage;state.coverAudio=p.coverAudio;
     // Même identifiant et version suivante : Lunii-QT reconnaît le pack mis à jour au lieu d'en créer un nouveau.
-    state.packId=cover.uuid||null;state.packVersion=Number(storyJson.version)||1;state.coverAudio=await asFile(cover.audio,"titre-pack.mp3","audio/mpeg");
-    state.root=root;
+    state.packId=p.packId;state.packVersion=p.version;
+    state.root=p.root;
     render();
     const refreshedStatus=document.querySelector("#importStatus");
-    if(refreshedStatus)refreshedStatus.textContent="Pack ouvert : "+countStories(root)+" contenu(s) et "+countMenus(root)+" sous-menu(s) récupérés, arborescence conservée."+(skipped?" "+skipped+" option(s) de retour ignorée(s).":"")+(missing?" Attention : "+missing+" fichier(s) cité(s) dans story.json absent(s) du ZIP, à rajouter avant l'export.":"")+" Le ZIP original est intact.";
+    if(refreshedStatus)refreshedStatus.textContent=importReport(p,"Pack ouvert");
     toast("Pack ZIP chargé dans l'éditeur.");
   }catch(error){
     console.error("Import du pack ZIP :",error);
@@ -201,7 +213,7 @@ async function importPack(file){
 }
 
 function nodeActions(id,j,count){
-  return `<div class="inline-actions"><button class="iconbtn" type="button" data-action="up" data-node="${id}" aria-label="Monter" title="Monter" ${j===0?"disabled":""}>↑</button><button class="iconbtn" type="button" data-action="down" data-node="${id}" aria-label="Descendre" title="Descendre" ${j===count-1?"disabled":""}>↓</button><button class="iconbtn danger" type="button" data-action="del" data-node="${id}" aria-label="Supprimer" title="Supprimer">×</button></div>`;
+  return `<div class="inline-actions"><button class="iconbtn" type="button" data-action="up" data-node="${id}" aria-label="Monter" title="Monter" ${j===0?"disabled":""}>↑</button><button class="iconbtn" type="button" data-action="down" data-node="${id}" aria-label="Descendre" title="Descendre" ${j===count-1?"disabled":""}>↓</button><button class="ghost movebtn" type="button" data-action="move" data-node="${id}">Déplacer vers…</button><button class="iconbtn danger" type="button" data-action="del" data-node="${id}" aria-label="Supprimer" title="Supprimer">×</button></div>`;
 }
 function imageBox(node){
   return `<div class="box"><h3>Image</h3><label class="imgpick">${node.image?.url?`<img src="${node.image.url}" alt="">`:`<span class="placeholder">Pas d'image</span>`}<input class="file-native" type="file" data-file="image" data-node="${node.id}" accept="image/*"><span class="filebtn">${node.image?"Changer l'image":"Choisir une image"}</span></label></div>`;
@@ -216,7 +228,7 @@ function menuMarkup(menu,depth){
     <div class="announce"><strong>${isRoot?"Annonce avant la liste":"Annonce du sous-menu (facultative)"}</strong><p class="hint">${isRoot?"Lue après la couverture, avant la liste. Ex. « Choisis ton histoire ».":"Lue à l'ouverture du sous-menu. Sans annonce, la liste s'affiche directement."}</p>
       <div class="announce-row"><input data-field="menuText" data-node="${menu.id}" value="${esc(menu.menuText)}" aria-label="Texte de l'annonce" placeholder="Choisis ton histoire">${soundRow(menu.menuAudio,{tts:`data-tts="menu" data-node="${menu.id}"`,input:`data-file="menuAudio" data-node="${menu.id}"`,play:`data-play="menuAudio" data-node="${menu.id}"`,missing:isRoot?"Pas encore d'annonce.":"Pas d'annonce : la liste s'affiche directement.",optional:!isRoot,what:"l'annonce"})}</div></div>
     <ol class="list">${menu.items.length?menu.items.map((it,j)=>it.kind==="menu"?submenuMarkup(menu,it,j,depth):itemMarkup(menu,it,j)).join(""):`<li class="empty">Aucun contenu pour l'instant.</li>`}</ol>
-    <div class="add"><button type="button" data-action="addstory" data-node="${menu.id}">Ajouter une histoire</button><button type="button" data-action="addmenu" data-node="${menu.id}">Ajouter un sous-menu</button></div>`;
+    <div class="add"><button type="button" data-action="addstory" data-node="${menu.id}">Ajouter une histoire</button><button type="button" data-action="addmenu" data-node="${menu.id}">Ajouter un sous-menu</button>${menu.items.length?`<button type="button" data-action="group" data-node="${menu.id}">Regrouper dans un sous-menu…</button>`:""}<button type="button" data-action="addpack" data-node="${menu.id}">Ajouter un pack existant ici…</button></div>`;
 }
 
 // Cartes repliables : seules celles ajoutées pendant la session s'ouvrent d'office.
@@ -328,6 +340,9 @@ function bind(){
     const {node,parent}=hit,action=btn.dataset.action;
     if(action==="addstory"){const it=itemTemplate();openItems.add(it.id);node.items.push(it);render();document.querySelector(`[data-node="${it.id}"][data-field="title"]`)?.focus();return}
     if(action==="addmenu"){const m={...menuTemplate(""),menuText:"Choisis ta chanson"};openItems.add(m.id);node.items.push(m);render();document.querySelector(`[data-node="${m.id}"][data-field="title"]`)?.focus();return}
+    if(action==="group"){groupDialog(node);return}
+    if(action==="addpack"){addPackInto(node);return}
+    if(action==="move"){moveDialog(node,parent);return}
     if(!parent)return;
     const list=parent.items,idx=list.indexOf(node);
     if(action==="up"&&idx>0)[list[idx-1],list[idx]]=[list[idx],list[idx-1]];
@@ -352,6 +367,94 @@ app.addEventListener("click",e=>{
   const rec=e.target.closest("[data-rec]");if(rec){recordForButton(rec);return}
   const go=e.target.closest("[data-goto]");if(go)goTo(go.dataset.goto);
 });
+
+// --- Réorganiser l'arborescence : déplacer, regrouper, ajouter un pack existant ---
+// Les nœuds sont déplacés tels quels : images, voix et audios déjà choisis les suivent.
+const menuPath=(id,menu=state.root,trail=[])=>{
+  if(menu.id===id)return trail;
+  for(const it of menu.items)if(it.kind==="menu"){const r=menuPath(id,it,[...trail,it.title.trim()||"Sous-menu sans nom"]);if(r)return r}
+  return null;
+};
+const menuLabel=menu=>menu===state.root?"Menu principal":["Menu principal",...(menuPath(menu.id)||[])].join(" › ");
+function allMenus(menu=state.root,depth=0,out=[]){out.push({menu,depth});for(const it of menu.items)if(it.kind==="menu")allMenus(it,depth+1,out);return out}
+const contains=(menu,id)=>menu.items.some(it=>it.id===id||(it.kind==="menu"&&contains(it,id)));
+
+// Petite fenêtre réutilisable : <dialog> natif, gros boutons, utilisable au doigt.
+function openSheet(title,hint,body){
+  const dlg=document.createElement("dialog");dlg.className="sheet";
+  dlg.innerHTML=`<h2>${esc(title)}</h2>${hint?`<p class="hint">${hint}</p>`:""}<div class="sheet-body">${body}</div><div class="sheet-buttons"><button type="button" class="ghost sheet-cancel">Annuler</button></div>`;
+  document.body.append(dlg);
+  const close=()=>{dlg.close();dlg.remove()};
+  dlg.querySelector(".sheet-cancel").addEventListener("click",close);
+  dlg.addEventListener("cancel",e=>{e.preventDefault();close()});
+  dlg.addEventListener("click",e=>{if(e.target===dlg)close()});
+  dlg.showModal();
+  return {dlg,close};
+}
+function afterReorg(focusId,msg){
+  render();
+  if(focusId)goTo(focusId);
+  if(msg)toast(msg);
+}
+
+function moveDialog(node,parent){
+  const what=node.kind==="menu"?"le sous-menu":"l'histoire";
+  const name=node.title.trim()||(node.kind==="menu"?"Nouveau sous-menu":"Nouvelle histoire");
+  const choices=allMenus().filter(({menu})=>menu!==node&&!(node.kind==="menu"&&contains(node,menu.id)));
+  const body=`<ul class="dest">${choices.map(({menu,depth})=>`<li style="--depth:${depth}"><button type="button" class="dest-btn" data-dest="${menu.id}" ${menu===parent?"disabled":""}><span>${esc(menu===state.root?"Menu principal":menu.title.trim()||"Sous-menu sans nom")}</span><small>${menu===parent?"Déjà ici":countStories(menu)+" contenu(s)"}</small></button></li>`).join("")}</ul>`;
+  const {dlg,close}=openSheet(`Déplacer ${what} « ${name} »`,"Choisissez où le ranger. Il sera placé à la fin de la liste ; les flèches ↑ ↓ permettent ensuite d'ajuster l'ordre.",body);
+  dlg.addEventListener("click",e=>{
+    const b=e.target.closest("[data-dest]");if(!b||b.disabled)return;
+    const dest=findNode(b.dataset.dest)?.node;if(!dest)return;
+    parent.items.splice(parent.items.indexOf(node),1);
+    dest.items.push(node);
+    close();
+    afterReorg(node.id,`« ${name} » rangé dans « ${menuLabel(dest)} ».`);
+  });
+}
+
+function groupDialog(menu){
+  const rows=menu.items.map(it=>`<li><label class="pick"><input type="checkbox" value="${it.id}"><span>${esc(it.title.trim()||(it.kind==="menu"?"Nouveau sous-menu":"Nouvelle histoire"))}</span><small>${it.kind==="menu"?"sous-menu":"histoire"}</small></label></li>`).join("");
+  const body=`<div class="field"><label for="groupName">Nom du nouveau sous-menu</label><input id="groupName" placeholder="Ex. : Plume"></div><p class="sheet-label">À ranger dedans :</p><ul class="picks">${rows}</ul><button type="button" class="export sheet-ok">Créer le sous-menu</button>`;
+  const {dlg,close}=openSheet("Regrouper dans un sous-menu",`Les éléments cochés de « ${esc(menuLabel(menu))} » passent dans un nouveau sous-menu, à la place du premier d'entre eux. Rien n'est perdu : images et sons suivent.`,body);
+  const input=dlg.querySelector("#groupName");input.focus();
+  dlg.querySelector(".sheet-ok").addEventListener("click",()=>{
+    const ids=[...dlg.querySelectorAll(".picks input:checked")].map(c=>c.value);
+    if(!input.value.trim()){toast("Donnez un nom au sous-menu.");input.focus();return}
+    if(!ids.length){toast("Cochez au moins un élément à ranger.");return}
+    const picked=menu.items.filter(it=>ids.includes(it.id));
+    const at=menu.items.indexOf(picked[0]);
+    const sub={...menuTemplate(input.value.trim()),menuText:"",items:picked};
+    menu.items=menu.items.filter(it=>!ids.includes(it.id));
+    menu.items.splice(at,0,sub);
+    openItems.add(sub.id);
+    close();
+    afterReorg(sub.id,`Sous-menu « ${sub.title} » créé avec ${picked.length} élément(s). Pensez à lui donner une voix et une image.`);
+  });
+}
+
+// Ajoute un pack .zip déjà fait comme sous-menu : sa couverture devient l'image, son titre parlé devient le titre du sous-menu.
+function addPackInto(menu){
+  const input=document.createElement("input");input.type="file";input.accept=".zip,application/zip";
+  input.addEventListener("change",async()=>{
+    const file=input.files?.[0];if(!file)return;
+    const status=document.querySelector("#importStatus");
+    try{
+      if(status)status.textContent="Lecture du pack à ajouter…";
+      const p=await readPackZip(file);
+      const sub={...p.root,title:p.title,image:p.coverImage,titleAudio:p.coverAudio};
+      menu.items.push(sub);openItems.add(sub.id);
+      afterReorg(sub.id,`Pack « ${p.title} » ajouté comme sous-menu.`);
+      const refreshed=document.querySelector("#importStatus");
+      if(refreshed)refreshed.textContent=importReport(p,`Pack « ${p.title} » ajouté dans « ${menuLabel(menu)} »`);
+    }catch(error){
+      console.error("Ajout d'un pack :",error);
+      if(status)status.textContent="Ajout impossible : "+(error.message||"fichier illisible.");
+      toast("Ajout impossible : "+(error.message||"fichier illisible."));
+    }
+  });
+  input.click();
+}
 
 async function testPiperVoice(){
   const btn=document.querySelector("#piperTest"),status=document.querySelector("#piperStatus");
