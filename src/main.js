@@ -483,12 +483,13 @@ function bulkImport(menu){
       const it={...itemTemplate(),title:g.title};
       if(g.audio){it.audio={file:g.audio,url:URL.createObjectURL(g.audio)};warnBig(g.audio)}else noAudio++;
       if(g.image){try{it.image=await loadImage(g.image)}catch(err){console.error("Image illisible :",g.image.name,err);badImages++}}
+      if(!it.image)it.noImage=true; // sans image : le titre est écrit en blanc sur fond noir
       created.push(it);
     }
     menu.items.push(...created);
     const withImg=created.filter(it=>it.image).length;
     afterReorg(created[0].id,`${created.length} histoire(s) créée(s). Il reste à vérifier les titres et à leur donner une voix.`);
-    const parts=[`${created.length} histoire(s) ajoutée(s) dans « ${menuLabel(menu)} », dans l'ordre des numéros, dont ${withImg} avec image.`];
+    const parts=[`${created.length} histoire(s) ajoutée(s) dans « ${menuLabel(menu)} », dans l'ordre des numéros, dont ${withImg} avec image${created.length>withImg?` (les autres affichent leur titre écrit sur fond noir)`:""}.`];
     if(noAudio)parts.push(`${noAudio} numéro(s) sans fichier audio.`);
     if(badImages)parts.push(`${badImages} image(s) illisible(s).`);
     if(duplicates.length)parts.push(`Numéro en double, fichier non utilisé : ${duplicates.join(", ")}.`);
@@ -508,6 +509,7 @@ function renameDialog(menu){
   const body=`<div class="field"><label for="seriesModel">Nouveau titre</label><input id="seriesModel" value="Chapitre {n}"></div>
     <p class="hint">{n} est remplacé par le numéro. Ex. : « Miss Catastrophe, chapitre {n} ».</p>
     <div class="field"><label for="seriesStart">Premier numéro</label><input id="seriesStart" type="number" min="0" step="1" value="1" style="max-width:8em"></div>
+    ${stories.some(it=>!it.image&&!it.noImage)?`<label class="check-line"><input type="checkbox" id="seriesNoImage" checked> Histoires sans image : écrire le titre sur fond noir (${stories.filter(it=>!it.image&&!it.noImage).length})</label>`:""}
     <label class="check-line"><input type="checkbox" id="seriesVoice" checked> Générer aussi la voix des titres avec Piper (remplace les voix existantes)</label>
     <p class="sheet-label" id="seriesPreview"></p>
     <button type="button" class="export sheet-ok">Renommer ${stories.length} histoire(s)</button>`;
@@ -519,7 +521,8 @@ function renameDialog(menu){
   model.focus();model.select();
   dlg.querySelector(".sheet-ok").addEventListener("click",async()=>{
     const a=first(),withVoice=dlg.querySelector("#seriesVoice").checked;
-    stories.forEach((it,i)=>{it.title=seriesTitle(model.value,a+i)});
+    const noImg=dlg.querySelector("#seriesNoImage")?.checked;
+    stories.forEach((it,i)=>{it.title=seriesTitle(model.value,a+i);if(noImg&&!it.image)it.noImage=true});
     close();
     afterReorg(null,`${stories.length} histoire(s) renommée(s).`);
     if(withVoice)await voiceSeries(stories.filter(it=>!it.noTitleAudio));
