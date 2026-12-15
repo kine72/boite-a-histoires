@@ -237,7 +237,7 @@ function menuMarkup(menu,depth){
     <div class="announce"><strong>${isRoot?"Annonce avant la liste":"Annonce du sous-menu (facultative)"}</strong><p class="hint">${isRoot?"Lue après la couverture, avant la liste. Ex. « Choisis ton histoire ».":"Lue à l'ouverture du sous-menu. Sans annonce, la liste s'affiche directement."}</p>
       <div class="announce-row"><input data-field="menuText" data-node="${menu.id}" value="${esc(menu.menuText)}" aria-label="Texte de l'annonce" placeholder="Choisis ton histoire">${soundRow(menu.menuAudio,{tts:`data-tts="menu" data-node="${menu.id}"`,input:`data-file="menuAudio" data-node="${menu.id}"`,play:`data-play="menuAudio" data-node="${menu.id}"`,missing:isRoot?"Pas encore d'annonce.":"Pas d'annonce : la liste s'affiche directement.",optional:!isRoot,what:"l'annonce",none:isRoot?{attr:`data-flag="noMenuAudio" data-node="${menu.id}"`,checked:menu.noMenuAudio}:null})}</div></div>
     <ol class="list">${menu.items.length?menu.items.map((it,j)=>it.kind==="menu"?submenuMarkup(menu,it,j,depth):itemMarkup(menu,it,j)).join(""):`<li class="empty">Aucun contenu pour l'instant.</li>`}</ol>
-    <div class="add"><button type="button" data-action="addstory" data-node="${menu.id}">Ajouter une histoire</button><button type="button" data-action="addmenu" data-node="${menu.id}">Ajouter un sous-menu</button>${menu.items.length?`<button type="button" data-action="group" data-node="${menu.id}">Regrouper dans un sous-menu…</button>`:""}<button type="button" data-action="addpack" data-node="${menu.id}">Ajouter un pack existant ici…</button></div>`;
+    <div class="add"><button type="button" data-action="addstory" data-node="${menu.id}">Ajouter une histoire</button><button type="button" data-action="addmenu" data-node="${menu.id}">Ajouter un sous-menu</button>${menu.items.length?`<button type="button" data-action="group" data-node="${menu.id}">Regrouper dans un sous-menu…</button>`:""}<button type="button" data-action="bulk" data-node="${menu.id}">Importer plusieurs fichiers…</button><button type="button" data-action="addpack" data-node="${menu.id}">Ajouter un pack existant ici…</button></div>`;
 }
 
 // Cartes repliables : seules celles ajoutées pendant la session s'ouvrent d'office.
@@ -354,6 +354,7 @@ function bind(){
     if(action==="addmenu"){const m={...menuTemplate(""),menuText:"Choisis ta chanson"};openItems.add(m.id);node.items.push(m);render();document.querySelector(`[data-node="${m.id}"][data-field="title"]`)?.focus();return}
     if(action==="group"){groupDialog(node);return}
     if(action==="addpack"){addPackInto(node);return}
+    if(action==="bulk"){bulkImport(node);return}
     if(action==="move"){moveDialog(node,parent);return}
     if(!parent)return;
     const list=parent.items,idx=list.indexOf(node);
@@ -444,6 +445,58 @@ function groupDialog(menu){
     close();
     afterReorg(sub.id,`Sous-menu « ${sub.title} » créé avec ${picked.length} élément(s). Pensez à lui donner une voix et une image.`);
   });
+}
+
+// Import en masse : les MP3 et images numérotés (01, 02…) deviennent une histoire par numéro, dans l'ordre.
+// « 03 Le loup.mp3 » donne l'histoire n° 3 ; le texte après le numéro pré-remplit le titre. Sans image, l'image reste vide.
+const isAudioFile=f=>f.type.startsWith("audio/")||/\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|webm)$/i.test(f.name);
+const isImageFile=f=>f.type.startsWith("image/")||/\.(png|jpe?g|gif|bmp|webp|heic|heif|avif)$/i.test(f.name);
+function groupNumberedFiles(files){
+  const groups=new Map(),ignored=[],duplicates=[];
+  for(const f of files){
+    const kind=isAudioFile(f)?"audio":isImageFile(f)?"image":null;
+    const m=f.name.match(/^\s*(\d+)/);
+    if(!kind||!m){ignored.push(f.name);continue}
+    const n=parseInt(m[1],10);
+    const g=groups.get(n)||{n,audio:null,image:null,title:""};
+    if(g[kind]){duplicates.push(f.name);continue}
+    g[kind]=f;
+    if(kind==="audio"||!g.title){
+      const rest=f.name.replace(/\.[^.]+$/,"").slice(m[0].length).replace(/[_]+/g," ").replace(/^[\s.\-–—)\]:]+/,"").trim();
+      if(rest)g.title=rest;
+    }
+    groups.set(n,g);
+  }
+  return {groups:[...groups.values()].sort((a,b)=>a.n-b.n),ignored,duplicates};
+}
+function bulkImport(menu){
+  const input=document.createElement("input");input.type="file";input.multiple=true;input.accept="audio/*,image/*,.mp3,.m4a,.wav";
+  input.addEventListener("change",async()=>{
+    const files=[...(input.files||[])];if(!files.length)return;
+    const status=document.querySelector("#importStatus");
+    const {groups,ignored,duplicates}=groupNumberedFiles(files);
+    if(!groups.length){toast("Aucun fichier numéroté trouvé. Nommez-les 01, 02, 03… (ex. « 01.mp3 » et « 01.jpg »).");return}
+    if(status)status.textContent=`Création de ${groups.length} histoire(s)…`;
+    const created=[];let badImages=0,noAudio=0;
+    for(const g of groups){
+      const it={...itemTemplate(),title:g.title};
+      if(g.audio){it.audio={file:g.audio,url:URL.createObjectURL(g.audio)};warnBig(g.audio)}else noAudio++;
+      if(g.image){try{it.image=await loadImage(g.image)}catch(err){console.error("Image illisible :",g.image.name,err);badImages++}}
+      created.push(it);
+    }
+    menu.items.push(...created);
+    const withImg=created.filter(it=>it.image).length;
+    afterReorg(created[0].id,`${created.length} histoire(s) créée(s). Il reste à vérifier les titres et à leur donner une voix.`);
+    const parts=[`${created.length} histoire(s) ajoutée(s) dans « ${menuLabel(menu)} », dans l'ordre des numéros, dont ${withImg} avec image.`];
+    if(noAudio)parts.push(`${noAudio} numéro(s) sans fichier audio.`);
+    if(badImages)parts.push(`${badImages} image(s) illisible(s).`);
+    if(duplicates.length)parts.push(`Numéro en double, fichier non utilisé : ${duplicates.join(", ")}.`);
+    if(ignored.length)parts.push(`Ignoré(s), pas de numéro au début ou pas un son ni une image : ${ignored.join(", ")}.`);
+    parts.push("Restent à faire : le titre et sa voix pour chaque histoire.");
+    const refreshed=document.querySelector("#importStatus");
+    if(refreshed)refreshed.textContent=parts.join(" ");
+  });
+  input.click();
 }
 
 // Ajoute un pack .zip déjà fait comme sous-menu : sa couverture devient l'image, son titre parlé devient le titre du sous-menu.
