@@ -452,23 +452,32 @@ function groupDialog(menu){
 // « 03 Le loup.mp3 » donne l'histoire n° 3 ; le texte après le numéro pré-remplit le titre. Sans image, l'image reste vide.
 const isAudioFile=f=>f.type.startsWith("audio/")||/\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|webm)$/i.test(f.name);
 const isImageFile=f=>f.type.startsWith("image/")||/\.(png|jpe?g|gif|bmp|webp|heic|heif|avif)$/i.test(f.name);
+// Numéro au début (« 03 Le loup ») ou, à défaut, à la fin (« Les Fantômes du Père Lachaise-3 »).
+function fileNumber(name){
+  const base=name.replace(/\.[^.]+$/,"");
+  const clean=t=>t.replace(/_+/g," ").replace(/^[\s.\-–—)\]:#]+|[\s.\-–—(\[:#]+$/g,"").trim();
+  let m=base.match(/^\s*(\d+)/);
+  if(m)return {n:parseInt(m[1],10),rest:clean(base.slice(m[0].length))};
+  m=base.match(/(\d+)\s*$/);
+  if(m)return {n:parseInt(m[1],10),rest:clean(base.slice(0,m.index))};
+  return null;
+}
 function groupNumberedFiles(files){
   const groups=new Map(),ignored=[],duplicates=[];
   for(const f of files){
     const kind=isAudioFile(f)?"audio":isImageFile(f)?"image":null;
-    const m=f.name.match(/^\s*(\d+)/);
-    if(!kind||!m){ignored.push(f.name);continue}
-    const n=parseInt(m[1],10);
-    const g=groups.get(n)||{n,audio:null,image:null,title:""};
+    const num=kind?fileNumber(f.name):null;
+    if(!num){ignored.push(f.name);continue}
+    const g=groups.get(num.n)||{n:num.n,audio:null,image:null,title:""};
     if(g[kind]){duplicates.push(f.name);continue}
     g[kind]=f;
-    if(kind==="audio"||!g.title){
-      const rest=f.name.replace(/\.[^.]+$/,"").slice(m[0].length).replace(/[_]+/g," ").replace(/^[\s.\-–—)\]:]+/,"").trim();
-      if(rest)g.title=rest;
-    }
-    groups.set(n,g);
+    if(num.rest&&(kind==="audio"||!g.title))g.title=num.rest;
+    groups.set(num.n,g);
   }
-  return {groups:[...groups.values()].sort((a,b)=>a.n-b.n),ignored,duplicates};
+  const list=[...groups.values()].sort((a,b)=>a.n-b.n);
+  // Même texte partout (le nom de la série) : ce n'est pas un titre, on laisse vide.
+  if(list.length>1&&list.every(g=>g.title===list[0].title))list.forEach(g=>g.title="");
+  return {groups:list,ignored,duplicates};
 }
 function bulkImport(menu){
   const input=document.createElement("input");input.type="file";input.multiple=true;input.accept="audio/*,image/*,.mp3,.m4a,.wav";
@@ -476,7 +485,7 @@ function bulkImport(menu){
     const files=[...(input.files||[])];if(!files.length)return;
     const status=document.querySelector("#importStatus");
     const {groups,ignored,duplicates}=groupNumberedFiles(files);
-    if(!groups.length){toast("Aucun fichier numéroté trouvé. Nommez-les 01, 02, 03… (ex. « 01.mp3 » et « 01.jpg »).");return}
+    if(!groups.length){toast("Aucun fichier numéroté trouvé. Le numéro doit être au début ou à la fin du nom (ex. « 01.mp3 », « Mon livre-1.mp3 »).");return}
     if(status)status.textContent=`Création de ${groups.length} histoire(s)…`;
     const created=[];let badImages=0,noAudio=0;
     for(const g of groups){
@@ -493,7 +502,7 @@ function bulkImport(menu){
     if(noAudio)parts.push(`${noAudio} numéro(s) sans fichier audio.`);
     if(badImages)parts.push(`${badImages} image(s) illisible(s).`);
     if(duplicates.length)parts.push(`Numéro en double, fichier non utilisé : ${duplicates.join(", ")}.`);
-    if(ignored.length)parts.push(`Ignoré(s), pas de numéro au début ou pas un son ni une image : ${ignored.join(", ")}.`);
+    if(ignored.length)parts.push(`Ignoré(s), sans numéro au début ou à la fin du nom, ou pas un son ni une image : ${ignored.join(", ")}.`);
     parts.push("Restent à faire : le titre et sa voix pour chaque histoire. Astuce : « Renommer en série… » sous la liste les fait tous d'un coup (Chapitre 1, 2, 3…).");
     const refreshed=document.querySelector("#importStatus");
     if(refreshed)refreshed.textContent=parts.join(" ");
