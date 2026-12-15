@@ -237,7 +237,7 @@ function menuMarkup(menu,depth){
     <div class="announce"><strong>${isRoot?"Annonce avant la liste":"Annonce du sous-menu (facultative)"}</strong><p class="hint">${isRoot?"Lue après la couverture, avant la liste. Ex. « Choisis ton histoire ».":"Lue à l'ouverture du sous-menu. Sans annonce, la liste s'affiche directement."}</p>
       <div class="announce-row"><input data-field="menuText" data-node="${menu.id}" value="${esc(menu.menuText)}" aria-label="Texte de l'annonce" placeholder="Choisis ton histoire">${soundRow(menu.menuAudio,{tts:`data-tts="menu" data-node="${menu.id}"`,input:`data-file="menuAudio" data-node="${menu.id}"`,play:`data-play="menuAudio" data-node="${menu.id}"`,missing:isRoot?"Pas encore d'annonce.":"Pas d'annonce : la liste s'affiche directement.",optional:!isRoot,what:"l'annonce",none:isRoot?{attr:`data-flag="noMenuAudio" data-node="${menu.id}"`,checked:menu.noMenuAudio}:null})}</div></div>
     <ol class="list">${menu.items.length?menu.items.map((it,j)=>it.kind==="menu"?submenuMarkup(menu,it,j,depth):itemMarkup(menu,it,j)).join(""):`<li class="empty">Aucun contenu pour l'instant.</li>`}</ol>
-    <div class="add"><button type="button" data-action="addstory" data-node="${menu.id}">Ajouter une histoire</button><button type="button" data-action="addmenu" data-node="${menu.id}">Ajouter un sous-menu</button>${menu.items.length?`<button type="button" data-action="group" data-node="${menu.id}">Regrouper dans un sous-menu…</button>`:""}<button type="button" data-action="bulk" data-node="${menu.id}">Importer plusieurs fichiers…</button><button type="button" data-action="addpack" data-node="${menu.id}">Ajouter un pack existant ici…</button></div>`;
+    <div class="add"><button type="button" data-action="addstory" data-node="${menu.id}">Ajouter une histoire</button><button type="button" data-action="addmenu" data-node="${menu.id}">Ajouter un sous-menu</button>${menu.items.length?`<button type="button" data-action="group" data-node="${menu.id}">Regrouper dans un sous-menu…</button>`:""}${menu.items.some(it=>it.kind==="story")?`<button type="button" data-action="rename" data-node="${menu.id}">Renommer en série…</button>`:""}<button type="button" data-action="bulk" data-node="${menu.id}">Importer plusieurs fichiers…</button><button type="button" data-action="addpack" data-node="${menu.id}">Ajouter un pack existant ici…</button></div>`;
 }
 
 // Cartes repliables : seules celles ajoutées pendant la session s'ouvrent d'office.
@@ -355,6 +355,7 @@ function bind(){
     if(action==="group"){groupDialog(node);return}
     if(action==="addpack"){addPackInto(node);return}
     if(action==="bulk"){bulkImport(node);return}
+    if(action==="rename"){renameDialog(node);return}
     if(action==="move"){moveDialog(node,parent);return}
     if(!parent)return;
     const list=parent.items,idx=list.indexOf(node);
@@ -492,11 +493,59 @@ function bulkImport(menu){
     if(badImages)parts.push(`${badImages} image(s) illisible(s).`);
     if(duplicates.length)parts.push(`Numéro en double, fichier non utilisé : ${duplicates.join(", ")}.`);
     if(ignored.length)parts.push(`Ignoré(s), pas de numéro au début ou pas un son ni une image : ${ignored.join(", ")}.`);
-    parts.push("Restent à faire : le titre et sa voix pour chaque histoire.");
+    parts.push("Restent à faire : le titre et sa voix pour chaque histoire. Astuce : « Renommer en série… » sous la liste les fait tous d'un coup (Chapitre 1, 2, 3…).");
     const refreshed=document.querySelector("#importStatus");
     if(refreshed)refreshed.textContent=parts.join(" ");
   });
   input.click();
+}
+
+// Renommer en série : « Chapitre {n} » numérote les histoires de la liste dans l'ordre affiché (les sous-menus ne comptent pas).
+// La voix des titres peut suivre, générée par Piper l'une après l'autre.
+const seriesTitle=(model,n)=>{const m=model.trim()||"Chapitre {n}";return m.includes("{n}")?m.replaceAll("{n}",String(n)):m+" "+n};
+function renameDialog(menu){
+  const stories=menu.items.filter(it=>it.kind==="story");
+  const body=`<div class="field"><label for="seriesModel">Nouveau titre</label><input id="seriesModel" value="Chapitre {n}"></div>
+    <p class="hint">{n} est remplacé par le numéro. Ex. : « Miss Catastrophe, chapitre {n} ».</p>
+    <div class="field"><label for="seriesStart">Premier numéro</label><input id="seriesStart" type="number" min="0" step="1" value="1" style="max-width:8em"></div>
+    <label class="check-line"><input type="checkbox" id="seriesVoice" checked> Générer aussi la voix des titres avec Piper (remplace les voix existantes)</label>
+    <p class="sheet-label" id="seriesPreview"></p>
+    <button type="button" class="export sheet-ok">Renommer ${stories.length} histoire(s)</button>`;
+  const {dlg,close}=openSheet("Renommer en série",`Toutes les histoires de « ${esc(menuLabel(menu))} » sont renommées dans l'ordre de la liste. Les sous-menus ne sont pas touchés.`,body);
+  const model=dlg.querySelector("#seriesModel"),start=dlg.querySelector("#seriesStart"),preview=dlg.querySelector("#seriesPreview");
+  const first=()=>Math.max(0,parseInt(start.value,10)||0);
+  const show=()=>{const a=first(),names=stories.slice(0,2).map((_,i)=>seriesTitle(model.value,a+i));preview.textContent="Aperçu : « "+names.join(" », « ")+(stories.length>2?" » … « "+seriesTitle(model.value,a+stories.length-1):"")+" »."};
+  model.addEventListener("input",show);start.addEventListener("input",show);show();
+  model.focus();model.select();
+  dlg.querySelector(".sheet-ok").addEventListener("click",async()=>{
+    const a=first(),withVoice=dlg.querySelector("#seriesVoice").checked;
+    stories.forEach((it,i)=>{it.title=seriesTitle(model.value,a+i)});
+    close();
+    afterReorg(null,`${stories.length} histoire(s) renommée(s).`);
+    if(withVoice)await voiceSeries(stories.filter(it=>!it.noTitleAudio));
+  });
+}
+let voicing=false;
+async function voiceSeries(items){
+  if(voicing){toast("Une génération de voix est déjà en cours.");return}
+  if(!items.length)return;
+  voicing=true;
+  const say=t=>{state.piperStatus=t;const el=document.querySelector("#piperStatus");if(el)el.textContent=t};
+  let done=0;
+  try{
+    for(const it of items){
+      if(!findNode(it.id))continue; // supprimée entre-temps
+      say(`Voix des titres : ${done+1} sur ${items.length} (${it.title})…`);
+      it.titleAudio=await synthesizePiper(it.title,{voiceId:state.ttsVoice,onProgress:p=>{if(p?.total)say("Chargement du modèle vocal : "+Math.round(p.loaded/p.total*100)+" %")}});
+      done++;
+    }
+    say(`Voix générées pour ${done} titre(s). Elles seront converties en MP3 à l'export.`);
+    toast(`Voix générées pour ${done} titre(s).`);
+  }catch(err){
+    console.error("Voix en série :",err);
+    say(`Erreur Piper après ${done} titre(s) : ${err.message||"synthèse impossible"}. Relancez « Renommer en série » ou générez les voix restantes une par une.`);
+    toast("Piper : "+(err.message||"erreur inconnue."));
+  }finally{voicing=false;render()}
 }
 
 // Ajoute un pack .zip déjà fait comme sous-menu : sa couverture devient l'image, son titre parlé devient le titre du sous-menu.
