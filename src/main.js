@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { normalizeStory } from "./roles.js";
 import { synthesizePiper } from "./piper.js";
 import { saveDraft, loadDraft, clearDraft } from "./draft.js";
 import { convertAudio, isBigAudio } from "./audio.js";
@@ -130,7 +131,7 @@ async function readPackZip(file){
     const zip=await JSZip.loadAsync(file);
     const storyEntry=zip.file("story.json");
     if(!storyEntry)throw new Error("Ce ZIP ne contient pas de story.json. Il ne semble pas s'agir d'un pack STUdio.");
-    const storyJson=JSON.parse(await storyEntry.async("string"));
+    const storyJson=normalizeStory(JSON.parse(await storyEntry.async("string")));
     if(!Array.isArray(storyJson.stageNodes)||!Array.isArray(storyJson.actionNodes))throw new Error("Le fichier story.json ne contient pas la structure de pack attendue.");
     const stages=storyJson.stageNodes,actions=storyJson.actionNodes;
     const byId=new Map(stages.map(stage=>[stage.uuid,stage]));
