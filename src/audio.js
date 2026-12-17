@@ -100,3 +100,19 @@ export function convertAudio(file, { trimStart = 0, trimEnd = 0, onProgress = ()
 }
 
 export const isBigAudio = file => file?.size > BIG_FILE;
+
+// Encode en MP3 un son déjà en mémoire (mono 16 bits), rééchantillonné à 44,1 kHz si besoin.
+export async function encodePcmToMp3(pcm, sampleRate, onProgress = () => {}) {
+  if (sampleRate !== RATE && pcm.length) {
+    const src = new Float32Array(pcm.length);
+    for (let i = 0; i < pcm.length; i++) src[i] = pcm[i] / 32768;
+    const ctx = new OfflineAudioContext(1, Math.ceil(pcm.length * RATE / sampleRate), RATE);
+    const buf = ctx.createBuffer(1, src.length, sampleRate);
+    buf.copyToChannel(src, 0);
+    const node = ctx.createBufferSource(); node.buffer = buf; node.connect(ctx.destination); node.start();
+    const out = (await ctx.startRendering()).getChannelData(0);
+    pcm = new Int16Array(out.length);
+    for (let i = 0; i < out.length; i++) { const v = Math.round(out[i] * 32767); pcm[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
+  } else pcm = pcm.slice();
+  return encodeInWorker(pcm, onProgress);
+}
