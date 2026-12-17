@@ -58,16 +58,31 @@ async function toMonoPcm(decoded, start, end) {
   return pcm;
 }
 
+// Décodage d'un fichier entier en mono 16 bits, gardé pour le dernier fichier seulement :
+// l'analyseur de coupe et les chapitres tirés d'un même fichier ne le décodent qu'une fois.
+let lastDecode = { file: null, job: null };
+export function decodeMono(file) {
+  if (lastDecode.file !== file) {
+    const job = (async () => {
+      const raw = await file.arrayBuffer();
+      // Un contexte hors ligne à 44,1 kHz : le décodeur rééchantillonne directement au bon taux.
+      const decoded = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(raw);
+      const pcm = await toMonoPcm(decoded, 0, decoded.duration);
+      return { pcm, sampleRate: RATE, duration: pcm.length / RATE };
+    })();
+    lastDecode = { file, job };
+    job.catch(() => { if (lastDecode.job === job) lastDecode = { file: null, job: null }; });
+  }
+  return lastDecode.job;
+}
+
 async function encodeMp3(file, trimStart, trimEnd, onProgress) {
-  const raw = await file.arrayBuffer();
-  // Un contexte hors ligne à 44,1 kHz : le décodeur rééchantillonne directement au bon taux.
-  let decoded = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(raw);
-  const start = Math.min(decoded.duration, Math.max(0, trimStart));
-  const end = Math.max(start, decoded.duration - Math.max(0, trimEnd));
-  if (end - start < 0.15) throw new Error("la coupe retire presque tout l'audio (durée : " + decoded.duration.toFixed(1) + " s)");
-  const pcm = await toMonoPcm(decoded, start, end);
-  decoded = null; // libère le buffer décodé avant l'encodage
-  return encodeInWorker(pcm, onProgress);
+  const { pcm, duration } = await decodeMono(file);
+  const start = Math.min(duration, Math.max(0, trimStart));
+  const end = Math.max(start, duration - Math.max(0, trimEnd));
+  if (end - start < 0.15) throw new Error("la coupe retire presque tout l'audio (durée : " + duration.toFixed(1) + " s)");
+  // Copie de l'extrait : elle part au worker, le décodage complet reste disponible pour les chapitres suivants.
+  return encodeInWorker(pcm.slice(Math.floor(start * RATE), Math.floor(end * RATE)), onProgress);
 }
 
 // Cache : un même fichier avec la même coupe n'est encodé qu'une fois (aperçu puis export).
