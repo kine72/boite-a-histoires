@@ -4,6 +4,7 @@ import { synthesizePiper } from "./piper.js";
 import { saveDraft, loadDraft, clearDraft } from "./draft.js";
 import { convertAudio, isBigAudio } from "./audio.js";
 import { recordVoice, canRecord } from "./recorder.js";
+import { openAudioCutter, formatTime } from "./waveform.js";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
 import "@fontsource-variable/bricolage-grotesque";
@@ -78,14 +79,14 @@ function render(){
       <p class="import-status" id="importStatus" role="status"></p>
       <section class="pack" id="packSection" aria-label="Le pack">
         <div class="cover-col">
-        ${state.coverNoImage?`<div class="cover"><img src="${coverShown().url}" alt="Couverture : le titre du pack écrit"></div>`:`<label class="cover${state.coverImage?"":" empty"}">${state.coverImage?.url?`<img src="${state.coverImage.url}" alt="Couverture du pack">`:`<span class="placeholder">Image de couverture</span>`}<input id="coverImage" class="file-native" type="file" accept="image/*"><span class="filebtn swap">${state.coverImage?"Changer l'image":"Choisir l'image"}</span></label>`}
+        ${state.coverNoImage?`<div class="cover"><img src="${coverShown().url}" alt="Couverture : le titre du pack écrit"></div>`:`<label class="cover${state.coverImage?"":" empty"}" data-drop="cover">${state.coverImage?.url?`<img src="${state.coverImage.url}" alt="Couverture du pack">`:`<span class="placeholder">Image de couverture</span>`}<input id="coverImage" class="file-native" type="file" accept="image/*"><span class="filebtn swap">${state.coverImage?"Changer l'image":"Choisir l'image"}</span></label>`}
         ${imageOptions("cover",Boolean(state.coverImage),state.coverNoImage,'id="coverNoImage"',"Pas d'image : écrire le titre du pack")}
         </div>
         <div class="pack-fields">
           <div class="field"><label for="packName">Titre du pack</label><input id="packName" class="title-input" value="${esc(state.name)}" placeholder="Ex. : Les aventures de Pom"></div>
           ${soundRow(state.coverAudio,{tts:'data-tts="cover"',input:'id="coverAudio"',play:'data-play="cover"',missing:"Le titre n'est pas encore prononcé.",what:"le titre du pack",none:{attr:'id="coverNoAudio"',checked:state.coverNoAudio}})}
           <div class="field"><label for="packDescription">Description (facultative)</label><textarea id="packDescription" rows="2">${esc(state.description)}</textarea></div>
-          <p class="hint">L'image est recadrée au centre en 320 × 240 et garde ses couleurs. « Recadrer » permet de choisir la partie gardée.</p>
+          <p class="hint">L'image est recadrée au centre en 320 × 240 et garde ses couleurs. « Recadrer » permet de choisir la partie gardée. Pour aller vite : copiez une image (ou une capture d'écran), cliquez dans la carte voulue et faites Ctrl+V (⌘+V sur Mac), ou glissez le fichier sur l'image.</p>
         </div>
       </section>
       <section class="menu" id="tree" aria-label="Menu principal">${menuMarkup(state.root,0)}</section>
@@ -222,11 +223,11 @@ function nodeActions(id,j,count){
   return `<div class="inline-actions"><button class="iconbtn" type="button" data-action="up" data-node="${id}" aria-label="Monter" title="Monter" ${j===0?"disabled":""}>↑</button><button class="iconbtn" type="button" data-action="down" data-node="${id}" aria-label="Descendre" title="Descendre" ${j===count-1?"disabled":""}>↓</button><button class="ghost movebtn" type="button" data-action="move" data-node="${id}">Déplacer vers…</button><button class="iconbtn danger" type="button" data-action="del" data-node="${id}" aria-label="Supprimer" title="Supprimer">×</button></div>`;
 }
 function imageBox(node){
-  const pick=node.noImage?`<div class="imgpick"><img src="${shownImage(node).url}" alt=""><span class="hint">Le titre est écrit sur l'écran.</span></div>`:`<label class="imgpick">${node.image?.url?`<img src="${node.image.url}" alt="">`:`<span class="placeholder">Pas d'image</span>`}<input class="file-native" type="file" data-file="image" data-node="${node.id}" accept="image/*"><span class="filebtn">${node.image?"Changer l'image":"Choisir une image"}</span></label>`;
+  const pick=node.noImage?`<div class="imgpick"><img src="${shownImage(node).url}" alt=""><span class="hint">Le titre est écrit sur l'écran.</span></div>`:`<label class="imgpick" data-drop="${node.id}">${node.image?.url?`<img src="${node.image.url}" alt="">`:`<span class="placeholder">Pas d'image</span>`}<input class="file-native" type="file" data-file="image" data-node="${node.id}" accept="image/*"><span class="filebtn">${node.image?"Changer l'image":"Choisir une image"}</span></label>`;
   return `<div class="box"><h3>Image</h3>${pick}${imageOptions(node.id,Boolean(node.image),node.noImage,`data-flag="noImage" data-node="${node.id}"`,"Pas d'image : écrire le titre")}</div>`;
 }
 function imageOptions(target,hasImage,noImage,attr,label){
-  return `<div class="img-options">${hasImage&&!noImage?`<button type="button" class="link" data-crop="${target}">Recadrer</button>`:""}<label class="check-line"><input type="checkbox" ${attr} ${noImage?"checked":""}> ${label}</label></div>`;
+  return `<div class="img-options"><button type="button" class="link" data-paste="${target}" title="Ou Ctrl+V (⌘+V sur Mac) après avoir cliqué dans la carte">Coller une image</button>${hasImage&&!noImage?`<button type="button" class="link" data-crop="${target}">Recadrer</button>`:""}<label class="check-line"><input type="checkbox" ${attr} ${noImage?"checked":""}> ${label}</label></div>`;
 }
 function titleVoiceBox(node){
   return `<div class="box"><h3>Titre prononcé</h3>${soundRow(node.titleAudio,{tts:`data-tts="title" data-node="${node.id}"`,input:`data-file="titleAudio" data-node="${node.id}"`,play:`data-play="titleAudio" data-node="${node.id}"`,missing:"Pas encore de voix pour ce titre.",what:"le titre",none:{attr:`data-flag="noTitleAudio" data-node="${node.id}"`,checked:node.noTitleAudio}})}</div>`;
@@ -262,7 +263,8 @@ function submenuMarkup(parent,sub,j,depth){
 
 function itemMarkup(parent,item,j){
   const a=item.audio;
-  const meta=a?.file?esc(a.file.name||"Audio")+(item.trimStart||item.trimEnd?`, coupé ${item.trimStart} s au début et ${item.trimEnd} s à la fin`:""):"Pas encore d'audio";
+  const cut=item.trimStart||item.trimEnd?`coupé ${formatTime(item.trimStart,true)} au début${item.trimEnd?` et ${formatTime(item.trimEnd,true)} à la fin`:""}`:"";
+  const meta=a?.file?esc(a.file.name||"Audio")+(cut?", "+cut:""):"Pas encore d'audio";
   return `<li><details class="item" data-item="${item.id}" ${openItems.has(item.id)?"open":""}>
     <summary class="row">${thumb(item)}<span class="row-text"><span class="item-title">${esc(item.title.trim()||"Nouvelle histoire")}</span><span class="meta">${meta}</span></span>${pill(item)}<span class="chev" aria-hidden="true"></span></summary>
     <div class="detail">
@@ -271,7 +273,7 @@ function itemMarkup(parent,item,j){
         <div class="box wide"><h3>Audio de l'histoire</h3>
           ${a?.file?`<audio controls preload="metadata" src="${a.url||(a.url=URL.createObjectURL(a.file))}"></audio><p class="sound-name">${fileLabel(a.file)}</p>`:`<p class="missing">Pas encore d'audio.</p>`}
           <div class="audio-actions"><label class="filebtn-wrap"><input class="file-native" type="file" data-file="audio" data-node="${item.id}" accept="audio/*"><span class="filebtn">${a?.file?"Remplacer l'audio":"Choisir un fichier audio"}</span></label><button class="filebtn rec-button" type="button" data-rec="story" data-node="${item.id}">● ${a?.file?"Réenregistrer au micro":"Enregistrer au micro"}</button></div>
-          ${a?.file?`<div class="trim"><label>Couper au début (secondes)<input type="number" min="0" step="0.1" data-field="trimStart" data-node="${item.id}" value="${item.trimStart}"></label><label>Couper à la fin (secondes)<input type="number" min="0" step="0.1" data-field="trimEnd" data-node="${item.id}" value="${item.trimEnd}"></label></div>`:""}
+          ${a?.file?`<div class="trim"><button type="button" class="ghost" data-cut="${item.id}">✂ Couper, découper en chapitres…</button><span class="hint">${cut?"Extrait "+cut+".":"Son gardé en entier."}</span></div>`:""}
         </div>
         ${titleVoiceBox(item)}${imageBox(item)}
       </div>
@@ -340,7 +342,6 @@ function bind(){
     const el=e.target,hit=findNode(el.dataset.node);if(!hit)return;
     const node=hit.node;
     if(el.dataset.flag){node[el.dataset.flag]=el.checked;render();return}
-    if(el.dataset.field==="trimStart"||el.dataset.field==="trimEnd"){node[el.dataset.field]=Math.max(0,Number(el.value)||0);scheduleSave();return}
     const key=el.dataset.file,f=el.files?.[0];if(!key||!f)return;
     if(key==="image")node.image=await loadImage(f);
     else if(key==="audio"){node.audio={file:f,url:URL.createObjectURL(f)};warnBig(f)}
@@ -381,6 +382,8 @@ app.addEventListener("click",e=>{
   const play=e.target.closest("[data-play]");if(play){playSound(play);return}
   const rec=e.target.closest("[data-rec]");if(rec){recordForButton(rec);return}
   const crop=e.target.closest("[data-crop]");if(crop){cropDialog(crop.dataset.crop);return}
+  const cut=e.target.closest("[data-cut]");if(cut){cutDialog(cut.dataset.cut);return}
+  const paste=e.target.closest("[data-paste]");if(paste){pasteButton(paste.dataset.paste);return}
   const go=e.target.closest("[data-goto]");if(go)goTo(go.dataset.goto);
 });
 
@@ -518,9 +521,11 @@ function bulkImport(menu){
     if(badImages)parts.push(`${badImages} image(s) illisible(s).`);
     if(duplicates.length)parts.push(`En double, fichier non utilisé : ${duplicates.join(", ")}.`);
     if(ignored.length)parts.push(`Ignoré(s), pas un son ni une image, ou image sans numéro ni son du même nom : ${ignored.join(", ")}.`);
-    parts.push("Restent à faire : le titre et sa voix pour chaque histoire. Astuce : « Renommer en série… » sous la liste les fait tous d'un coup (Chapitre 1, 2, 3…).");
+    parts.push("Restent à faire : le titre et sa voix pour chaque histoire. « Renommer en série… » sous la liste les fait tous d'un coup (Chapitre 1, 2, 3…).");
     const refreshed=document.querySelector("#importStatus");
     if(refreshed)refreshed.textContent=parts.join(" ");
+    const titled=created.filter(it=>it.title.trim()).length;
+    renameDialog(menu,created,{title:"Titres et voix des histoires importées",intro:`${created.length} histoire(s) importée(s)${titled?`, dont ${titled} avec un titre tiré du nom de fichier`:""}. Numérotez-les d'un coup (Chapitre 1, 2, 3…) et générez leurs voix, ou annulez pour le faire plus tard.`});
   });
   input.click();
 }
@@ -528,28 +533,48 @@ function bulkImport(menu){
 // Renommer en série : « Chapitre {n} » numérote les histoires de la liste dans l'ordre affiché (les sous-menus ne comptent pas).
 // La voix des titres peut suivre, générée par Piper l'une après l'autre.
 const seriesTitle=(model,n)=>{const m=model.trim()||"Chapitre {n}";return m.includes("{n}")?m.replaceAll("{n}",String(n)):m+" "+n};
-function renameDialog(menu){
-  const stories=menu.items.filter(it=>it.kind==="story");
-  const body=`<div class="field"><label for="seriesModel">Nouveau titre</label><input id="seriesModel" value="Chapitre {n}"></div>
+const SERIES_MODELS=["Chapitre {n}","Partie {n}","Épisode {n}","Histoire {n}"];
+// list : les histoires à traiter (par défaut toutes celles du menu). Appelée aussi après un import en masse ou un découpage.
+function renameDialog(menu,list=null,{title="Renommer en série",intro="",model="Chapitre {n}"}={}){
+  const stories=list||menu.items.filter(it=>it.kind==="story");
+  if(!stories.length)return;
+  const titled=stories.filter(it=>it.title.trim()).length;
+  const body=`<label class="check-line"><input type="checkbox" id="seriesRename" ${titled===stories.length?"":"checked"}> Renommer ${titled?`(${titled} ont déjà un titre, il sera remplacé)`:"les histoires"}</label>
+    <div class="series-fields">
+    <div class="chips" role="group" aria-label="Modèles">${SERIES_MODELS.map(m=>`<button type="button" class="chip" data-model="${esc(m)}">${esc(m.replace(" {n}",""))}</button>`).join("")}</div>
+    <div class="field"><label for="seriesModel">Nouveau titre</label><input id="seriesModel" value="${esc(model)}"></div>
     <p class="hint">{n} est remplacé par le numéro. Ex. : « Miss Catastrophe, chapitre {n} ».</p>
     <div class="field"><label for="seriesStart">Premier numéro</label><input id="seriesStart" type="number" min="0" step="1" value="1" style="max-width:8em"></div>
+    </div>
     ${stories.some(it=>!it.image&&!it.noImage)?`<label class="check-line"><input type="checkbox" id="seriesNoImage" checked> Histoires sans image : écrire le titre sur fond noir (${stories.filter(it=>!it.image&&!it.noImage).length})</label>`:""}
-    <label class="check-line"><input type="checkbox" id="seriesVoice" checked> Générer aussi la voix des titres avec Piper (remplace les voix existantes)</label>
+    <label class="check-line"><input type="checkbox" id="seriesVoice" checked> Générer la voix des titres avec Piper (remplace les voix existantes)</label>
     <p class="sheet-label" id="seriesPreview"></p>
-    <button type="button" class="export sheet-ok">Renommer ${stories.length} histoire(s)</button>`;
-  const {dlg,close}=openSheet("Renommer en série",`Toutes les histoires de « ${esc(menuLabel(menu))} » sont renommées dans l'ordre de la liste. Les sous-menus ne sont pas touchés.`,body);
-  const model=dlg.querySelector("#seriesModel"),start=dlg.querySelector("#seriesStart"),preview=dlg.querySelector("#seriesPreview");
+    <button type="button" class="export sheet-ok"></button>`;
+  const {dlg,close}=openSheet(title,intro||`Toutes les histoires de « ${esc(menuLabel(menu))} » sont renommées dans l'ordre de la liste. Les sous-menus ne sont pas touchés.`,body);
+  const modelIn=dlg.querySelector("#seriesModel"),start=dlg.querySelector("#seriesStart"),preview=dlg.querySelector("#seriesPreview"),renameBox=dlg.querySelector("#seriesRename"),voiceBox=dlg.querySelector("#seriesVoice"),ok=dlg.querySelector(".sheet-ok");
   const first=()=>Math.max(0,parseInt(start.value,10)||0);
-  const show=()=>{const a=first(),names=stories.slice(0,2).map((_,i)=>seriesTitle(model.value,a+i));preview.textContent="Aperçu : « "+names.join(" », « ")+(stories.length>2?" » … « "+seriesTitle(model.value,a+stories.length-1):"")+" »."};
-  model.addEventListener("input",show);start.addEventListener("input",show);show();
-  model.focus();model.select();
-  dlg.querySelector(".sheet-ok").addEventListener("click",async()=>{
-    const a=first(),withVoice=dlg.querySelector("#seriesVoice").checked;
+  const show=()=>{
+    const on=renameBox.checked;
+    dlg.querySelector(".series-fields").hidden=!on;
+    const names=on?stories.map((_,i)=>seriesTitle(modelIn.value,first()+i)):stories.map(it=>it.title.trim()||"(sans titre)");
+    preview.textContent=(on?"Aperçu : « ":"Titres gardés : « ")+names.slice(0,2).join(" », « ")+(names.length>2?" » … « "+names[names.length-1]:"")+" ».";
+    dlg.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",String(c.dataset.model===modelIn.value)));
+    const verbs=[on&&"Renommer",voiceBox.checked&&"donner une voix à"].filter(Boolean);
+    ok.textContent=verbs.length?verbs.join(" et ").replace(/^./,c=>c.toUpperCase())+` ${stories.length} histoire(s)`:"Valider";
+  };
+  dlg.querySelector(".chips").addEventListener("click",e=>{const c=e.target.closest("[data-model]");if(!c)return;modelIn.value=c.dataset.model;show()});
+  for(const el of [modelIn,start,renameBox,voiceBox])el.addEventListener("input",show);
+  show();
+  if(renameBox.checked){modelIn.focus();modelIn.select()}
+  ok.addEventListener("click",async()=>{
+    const a=first(),rename=renameBox.checked,withVoice=voiceBox.checked;
     const noImg=dlg.querySelector("#seriesNoImage")?.checked;
-    stories.forEach((it,i)=>{it.title=seriesTitle(model.value,a+i);if(noImg&&!it.image)it.noImage=true});
+    stories.forEach((it,i)=>{if(rename)it.title=seriesTitle(modelIn.value,a+i);if(noImg&&!it.image)it.noImage=true});
+    const missing=withVoice?stories.filter(it=>!it.title.trim()).length:0;
     close();
-    afterReorg(null,`${stories.length} histoire(s) renommée(s).`);
-    if(withVoice)await voiceSeries(stories.filter(it=>!it.noTitleAudio));
+    afterReorg(null,rename?`${stories.length} histoire(s) renommée(s).`:"C'est noté.");
+    if(withVoice)await voiceSeries(stories.filter(it=>!it.noTitleAudio&&it.title.trim()));
+    if(missing)toast(`${missing} histoire(s) sans titre : pas de voix générée pour elles.`);
   });
 }
 let voicing=false;
@@ -573,6 +598,28 @@ async function voiceSeries(items){
     say(`Erreur Piper après ${done} titre(s) : ${err.message||"synthèse impossible"}. Relancez « Renommer en série » ou générez les voix restantes une par une.`);
     toast("Piper : "+(err.message||"erreur inconnue."));
   }finally{voicing=false;render()}
+}
+
+// Couper l'audio d'une histoire : forme d'onde, début et fin, et répartition en chapitres.
+// Les chapitres partagent le même fichier : chacun garde son propre extrait (trimStart, trimEnd).
+let cutting=false;
+async function cutDialog(id){
+  const hit=findNode(id);if(!hit||!hit.node.audio?.file||cutting)return;
+  const {node,parent}=hit;
+  cutting=true;
+  let res;
+  try{res=await openAudioCutter({file:node.audio.file,trimStart:node.trimStart,trimEnd:node.trimEnd,title:node.title.trim(),openSheet,toast})}
+  finally{cutting=false}
+  if(!res||!findNode(id))return;
+  const r=t=>Math.round(t*10)/10;
+  const [first,...others]=res.segments;
+  node.trimStart=r(first.start);node.trimEnd=r(Math.max(0,res.duration-first.end));
+  if(!others.length){render();toast("Coupe enregistrée. Elle sera appliquée à l'export.");return}
+  const made=others.map(seg=>({...itemTemplate(),audio:{file:node.audio.file},trimStart:r(seg.start),trimEnd:r(Math.max(0,res.duration-seg.end)),image:node.image,noImage:node.noImage||!node.image}));
+  parent.items.splice(parent.items.indexOf(node)+1,0,...made);
+  const all=[node,...made];
+  afterReorg(node.id,`${all.length} histoires créées à partir du même son.`);
+  renameDialog(parent,all,{title:"Nommer les chapitres",intro:`${all.length} chapitres viennent d'être créés à partir de « ${esc(node.audio.file.name||"l'audio")} ». Donnez-leur un titre et une voix d'un coup, ou annulez pour le faire à la main.`});
 }
 
 // Ajoute un pack .zip déjà fait comme sous-menu : sa couverture devient l'image, son titre parlé devient le titre du sous-menu.
@@ -651,6 +698,46 @@ async function recordForButton(btn){
   toast("Enregistrement gardé. Il sera converti en MP3 à l'export.");
 }
 
+// --- Coller ou déposer une image : elle va sur l'élément sélectionné (la carte ouverte ou cliquée), sinon sur la couverture.
+async function setImageFrom(target,file){
+  const node=target==="cover"?null:findNode(target)?.node;
+  if(target!=="cover"&&!node)return;
+  let img;
+  try{img=await loadImage(file)}catch(err){console.error("Image collée :",err);toast("Image illisible.");return}
+  if(target==="cover"){state.coverImage=img;state.coverNoImage=false}else{node.image=img;node.noImage=false}
+  render();
+  const name=target==="cover"?"la couverture":"« "+(node.title.trim()||(node.kind==="menu"?"Nouveau sous-menu":"Nouvelle histoire"))+" »";
+  toast(`Image placée sur ${name}. « Recadrer » pour choisir la partie gardée.`);
+}
+const clipboardImage=dt=>{for(const it of dt?.items||[])if(it.kind==="file"&&it.type.startsWith("image/"))return it.getAsFile();return null};
+document.addEventListener("paste",e=>{
+  if(document.querySelector("dialog[open]"))return;
+  const file=clipboardImage(e.clipboardData);if(!file)return;
+  // Dans un champ de texte, un texte copié reste collé normalement.
+  if(e.target.matches?.("input,textarea")&&e.clipboardData.types.includes("text/plain"))return;
+  e.preventDefault();
+  setImageFrom(selectedId&&findNode(selectedId)?selectedId:"cover",file);
+});
+async function pasteButton(target){
+  const fallback="copiez l'image puis, dans la carte, faites Ctrl+V (⌘+V sur Mac).";
+  if(!navigator.clipboard?.read){toast("Ce navigateur ne lit pas le presse-papiers par un bouton : "+fallback);return}
+  try{
+    for(const item of await navigator.clipboard.read()){
+      const type=item.types.find(t=>t.startsWith("image/"));
+      if(type){const blob=await item.getType(type);await setImageFrom(target,new File([blob],"image-collee."+(type.split("/")[1]||"png"),{type}));return}
+    }
+    toast("Pas d'image dans le presse-papiers. Copiez d'abord une image : clic droit puis « Copier l'image », ou une capture d'écran.");
+  }catch(err){console.error("Presse-papiers :",err);toast("Accès au presse-papiers refusé : "+fallback)}
+}
+app.addEventListener("dragover",e=>{const z=e.target.closest("[data-drop]");if(z&&[...(e.dataTransfer?.types||[])].includes("Files")){e.preventDefault();z.classList.add("drop-over")}});
+app.addEventListener("dragleave",e=>{const z=e.target.closest?.("[data-drop]");if(z&&!z.contains(e.relatedTarget))z.classList.remove("drop-over")});
+app.addEventListener("drop",e=>{
+  const z=e.target.closest("[data-drop]");if(!z)return;
+  e.preventDefault();z.classList.remove("drop-over");
+  const f=[...(e.dataTransfer?.files||[])].find(isImageFile);
+  if(f)setImageFrom(z.dataset.drop,f);else toast("Déposez un fichier image.");
+});
+
 // Recadrage : zoom ≥ 1, x et y entre -1 et 1 (0 = centré, 1 = bord gauche ou haut).
 const CENTER={zoom:1,x:0,y:0};
 function drawCrop(ctx,img,{zoom=1,x=0,y=0}=CENTER){
@@ -715,13 +802,29 @@ async function cropDialog(target){
       <button type="button" class="ghost" data-move="center">Centrer</button>
       <button type="button" class="iconbtn" data-move="right" aria-label="Cadre vers la droite">→</button>
       <button type="button" class="iconbtn" data-move="down" aria-label="Descendre le cadre">↓</button>
-      <span class="crop-zoom"><button type="button" class="iconbtn" data-move="out" aria-label="Dézoomer">−</button><span>Zoom</span><button type="button" class="iconbtn" data-move="in" aria-label="Zoomer">+</button></span>
+      <span class="crop-zoom"><button type="button" class="iconbtn" data-move="out" aria-label="Dézoomer">−</button><input type="range" class="crop-slider" min="1" max="4" step="0.05" aria-label="Zoom"><button type="button" class="iconbtn" data-move="in" aria-label="Zoomer">+</button></span>
     </div>
     <button type="button" class="export sheet-ok">Garder ce cadrage</button>`;
-  const {dlg,close}=openSheet("Recadrer l'image","Le cadre montre ce qui sera affiché sur la boîte (en noir et blanc sur l'écran). Zoomez d'abord, puis déplacez le cadre avec les flèches.",body);
+  const {dlg,close}=openSheet("Recadrer l'image","Le cadre montre ce qui sera affiché sur la boîte (en noir et blanc sur l'écran). Zoomez (molette, curseur ou + et −) pour rogner les bords, puis faites glisser l'image ou utilisez les flèches.",body);
   const view=dlg.querySelector(".crop-view"),ctx=view.getContext("2d",{alpha:false});
-  const draw=()=>drawCrop(ctx,img,crop);draw();
+  const slider=dlg.querySelector(".crop-slider");
+  const draw=()=>{drawCrop(ctx,img,crop);slider.value=String(crop.zoom)};draw();
   const clamp=v=>Math.max(-1,Math.min(1,Math.round(v*100)/100));
+  slider.addEventListener("input",()=>{crop.zoom=Number(slider.value);draw()});
+  // Glisser l'image au doigt ou à la souris.
+  let dragPt=null;
+  view.addEventListener("pointerdown",e=>{dragPt={x:e.clientX,y:e.clientY};view.setPointerCapture(e.pointerId);view.classList.add("dragging")});
+  view.addEventListener("pointermove",e=>{
+    if(!dragPt)return;
+    const k=320/view.clientWidth,dx=(e.clientX-dragPt.x)*k,dy=(e.clientY-dragPt.y)*k;dragPt={x:e.clientX,y:e.clientY};
+    const scale=Math.max(320/img.naturalWidth,240/img.naturalHeight)*crop.zoom,w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+    if(w>320.5)crop.x=Math.max(-1,Math.min(1,crop.x-dx*2/(320-w)));
+    if(h>240.5)crop.y=Math.max(-1,Math.min(1,crop.y-dy*2/(240-h)));
+    draw();
+  });
+  const stopDrag=()=>{dragPt=null;view.classList.remove("dragging")};
+  view.addEventListener("pointerup",stopDrag);view.addEventListener("pointercancel",stopDrag);
+  view.addEventListener("wheel",e=>{e.preventDefault();crop.zoom=Math.max(1,Math.min(4,Math.round(crop.zoom*(e.deltaY<0?1.1:1/1.1)*100)/100));draw()},{passive:false});
   dlg.querySelector(".crop-pad").addEventListener("click",e=>{
     const m=e.target.closest("[data-move]")?.dataset.move;if(!m)return;
     // Plus on zoome, plus chaque pas est fin.

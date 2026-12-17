@@ -267,3 +267,35 @@ button.filebtn:hover{border-color:var(--encre)}
 .crop-pad [data-move="center"]{grid-area:center;padding:0;font-size:12px;min-height:48px}
 .crop-zoom{grid-area:zoom;display:flex;align-items:center;justify-content:center;gap:12px;font-weight:700;margin-top:4px}
 @media (max-width:640px){.detail-top .grow{flex-basis:100%}}
+
+/* Coller / déposer une image */
+.drop-over{outline:3px dashed var(--veilleuse);outline-offset:3px}
+.crop-view{touch-action:none;cursor:grab}
+.crop-view.dragging{cursor:grabbing}
+.crop-slider{width:120px;accent-color:var(--foret)}
+
+/* Analyseur de coupe audio */
+.trim{align-items:center;flex-wrap:wrap}
+.trim .hint{margin:0}
+.sheet.sheet-wide{width:min(900px,calc(100vw - 24px))}
+.cutter{display:flex;flex-direction:column;gap:10px}
+.cutter[hidden]{display:none}
+.wave{width:100%;height:150px;border-radius:8px;display:block;touch-action:none;cursor:pointer;background:var(--encre)}
+.cut-zoom{display:flex;align-items:center;justify-content:center;gap:6px}
+.cut-zoom .iconbtn{width:40px;height:40px}
+.cut-view-label{min-width:12em;text-align:center;font-size:13px;color:var(--doux)}
+.cut-transport,.cut-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cut-transport .export{width:auto;padding:10px 18px}
+.cut-time{font-variant-numeric:tabular-nums;font-weight:700}
+.cut-detect{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.cut-detect input{width:5em;padding:6px 8px;border:1px solid var(--ligne);border-radius:8px}
+.cut-detect select{padding:6px 8px;border:1px solid var(--ligne);border-radius:8px;background:var(--papier)}
+.cut-segments{margin:0;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto}
+.cut-segments li{display:flex;align-items:center;gap:8px}
+.cut-segments small{color:var(--doux)}
+.cut-segments .iconbtn{width:32px;height:32px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--ligne);background:var(--papier);border-radius:999px;padding:6px 14px;font-weight:700;font-size:14px}
+.chip[aria-pressed="true"]{border-color:var(--foret);background:#E1F0E7}
+.series-fields{display:flex;flex-direction:column;gap:10px}
+.series-fields[hidden]{display:none}
