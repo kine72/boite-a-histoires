@@ -689,7 +689,7 @@ async function recordForButton(btn){
   if(type==="cover"){what="le titre du pack";hint="Dites simplement le titre"+(state.name.trim()?" : "+name(state.name).trim():"")+".";assign=f=>state.coverAudio=f}
   else if(type==="menu"&&node){what="l'annonce du menu";hint=node.menuText?.trim()?"Par exemple :"+name(node.menuText)+".":"";assign=f=>node.menuAudio=f}
   else if(type==="title"&&node){what=node.kind==="menu"?"le nom du sous-menu":"le titre de l'histoire";hint="Dites simplement"+(node.title.trim()?name(node.title):" le titre")+".";assign=f=>node.titleAudio=f}
-  else if(type==="story"&&node){what="l'histoire"+name(node.title);hint="Lisez l'histoire en entier. Vous pourrez couper les silences du début et de la fin ensuite.";assign=f=>{node.audio={file:f,url:URL.createObjectURL(f)};node.trimStart=0;node.trimEnd=0}}
+  else if(type==="story"&&node){what="l'histoire"+name(node.title);hint="Lisez l'histoire. Vous pouvez faire des pauses et reprendre à la suite.";assign=f=>{node.audio={file:f,url:URL.createObjectURL(f)};node.trimStart=0;node.trimEnd=0}}
   if(!assign)return;
   const file=await recordVoice({what,hint});
   if(!file)return;
