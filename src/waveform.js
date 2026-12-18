@@ -23,7 +23,8 @@ const SENSITIVITY = { douce: 0.2, normale: 0.33, forte: 0.5 };
 export function silenceThreshold(db, sensitivity = "normale") {
   const sorted = Float32Array.from(db).sort();
   const at = q => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
-  const floor = at(0.1), mid = at(0.5);
+  // Son surtout silencieux (titre court entouré de blancs) : la médiane tombe dans le blanc, on vise plus haut.
+  const floor = at(0.1), mid = Math.max(at(0.5), floor + 12);
   return Math.min(floor + Math.max(6, (mid - floor) * (SENSITIVITY[sensitivity] ?? 0.33)), mid - 3);
 }
 
@@ -69,7 +70,7 @@ export const formatTime = (t, precise = false) => {
 const formatLength = t => t >= 60 ? Math.floor(t / 60) + " min " + String(Math.round(t % 60)).padStart(2, "0") + " s" : t.toFixed(1).replace(".", ",") + " s";
 
 // Ouvre la fenêtre. Renvoie {duration, segments:[{start,end}]} ou null si annulé.
-export function openAudioCutter({ file, trimStart = 0, trimEnd = 0, title = "", openSheet, toast }) {
+export function openAudioCutter({ file, trimStart = 0, trimEnd = 0, title = "", chapters = true, openSheet, toast }) {
   return new Promise(resolve => {
     const body = `<p class="cut-loading" role="status">Analyse du son…</p>
       <div class="cutter" hidden>
@@ -81,11 +82,11 @@ export function openAudioCutter({ file, trimStart = 0, trimEnd = 0, title = "", 
           <span class="spacer"></span>
           <button type="button" class="ghost" data-at="start">Début ici</button>
           <button type="button" class="ghost" data-at="end">Fin ici</button>
-          <button type="button" class="ghost" data-at="cut">Couper ici</button>
+          ${chapters ? `<button type="button" class="ghost" data-at="cut">Couper ici</button>` : ""}
         </div>
         <div class="cut-tools">
           <button type="button" class="ghost cut-trim">Retirer les blancs du début et de la fin</button>
-          <span class="cut-detect"><button type="button" class="ghost cut-find">Trouver les chapitres</button>
+          <span class="cut-detect" ${chapters ? "" : "hidden"}><button type="button" class="ghost cut-find">Trouver les chapitres</button>
             <label>blancs d'au moins <input type="number" class="cut-min" min="0.5" step="0.5" value="2"> s</label>
             <label>sensibilité <select class="cut-sens"><option value="douce">douce</option><option value="normale" selected>normale</option><option value="forte">forte</option></select></label></span>
         </div>
@@ -93,7 +94,7 @@ export function openAudioCutter({ file, trimStart = 0, trimEnd = 0, title = "", 
         <ol class="cut-segments"></ol>
         <button type="button" class="export sheet-ok"></button>
       </div>`;
-    const { dlg, close } = openSheet("Couper l'audio" + (title ? " : " + title : ""), "Cliquez sur la forme d'onde pour écouter à cet endroit. Glissez les poignées vertes pour choisir le début et la fin. Chaque trait jaune coupe le son en deux histoires : un long fichier peut ainsi être réparti en chapitres.", body);
+    const { dlg, close } = openSheet("Couper l'audio" + (title ? " : " + title : ""), "Cliquez sur la forme d'onde pour écouter à cet endroit. Glissez les poignées vertes pour choisir le début et la fin." + (chapters ? " Chaque trait jaune coupe le son en deux histoires : un long fichier peut ainsi être réparti en chapitres." : ""), body);
     dlg.classList.add("sheet-wide");
     let finished = false;
     const audio = new Audio();

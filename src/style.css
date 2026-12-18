@@ -287,6 +287,7 @@ button.filebtn:hover{border-color:var(--encre)}
 .cut-transport,.cut-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cut-transport .export{width:auto;padding:10px 18px}
 .cut-time{font-variant-numeric:tabular-nums;font-weight:700}
+.cut-detect[hidden]{display:none}
 .cut-detect{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
 .cut-detect input{width:5em;padding:6px 8px;border:1px solid var(--ligne);border-radius:8px}
 .cut-detect select{padding:6px 8px;border:1px solid var(--ligne);border-radius:8px;background:var(--papier)}

@@ -22,7 +22,7 @@ const itemTemplate = () => ({id:uid(),kind:"story",title:"",image:null,titleAudi
 state.root = menuTemplate("Menu principal");
 
 // Sauvegarde automatique : chaque modification est écrite dans le navigateur peu après.
-const DRAFT_KEYS=["name","description","coverImage","coverAudio","coverNoImage","coverNoAudio","ttsVoice","packId","packVersion","root"];
+const DRAFT_KEYS=["name","description","coverImage","coverAudio","coverAudioTrim","coverNoImage","coverNoAudio","ttsVoice","packId","packVersion","root"];
 let saveTimer=null,dirty=false,restoring=true,saveStatus="Création privée : rien n'est envoyé.",saveFailed=false,persistAsked=false;
 const hasContent=()=>Boolean(state.name.trim()||state.description.trim()||state.coverImage||state.coverAudio||state.root.items.length||state.root.menuAudio);
 function setSaveStatus(text){saveStatus=text;const el=document.querySelector("#saveStatus");if(el)el.textContent=text}
@@ -48,7 +48,7 @@ async function flushSave(){
 window.addEventListener("beforeunload",e=>{if(dirty){flushSave();e.preventDefault();e.returnValue=""}});
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")flushSave()});
 function resetPack(){
-  Object.assign(state,{name:"",description:"",coverImage:null,coverAudio:null,coverNoImage:false,coverNoAudio:false,packId:null,packVersion:0,root:menuTemplate("Menu principal")});
+  Object.assign(state,{name:"",description:"",coverImage:null,coverAudio:null,coverAudioTrim:null,coverNoImage:false,coverNoAudio:false,packId:null,packVersion:0,root:menuTemplate("Menu principal")});
 }
 function findNode(id,menu=state.root,parent=null){
   if(menu.id===id)return {node:menu,parent};
@@ -124,7 +124,39 @@ function decorateFileInputs(){
 function soundRow(file,{tts,input,play,missing,what,optional=false,none=null}){
   const noneBox=none?`<label class="check-line"><input type="checkbox" ${none.attr} ${none.checked?"checked":""}> Pas de voix</label>`:"";
   if(none?.checked)return `<div class="sound"><span class="absent">Sans voix : l'écran s'affiche en silence.</span>${noneBox}</div>`;
-  return `<div class="sound">${file?`<button class="play" type="button" ${play} aria-label="Écouter ${esc(what)}"></button><span class="sound-name">${fileLabel(file)}</span>`:`<span class="${optional?"absent":"missing"}">${esc(missing)}</span>`}<span class="sound-actions"><button class="link tts-button" type="button" ${tts}>${file?"Régénérer":"Générer"} avec Piper</button><button class="link rec-button" type="button" ${tts.replace("data-tts","data-rec")}>${file?"Réenregistrer":"Enregistrer"} ma voix</button><label class="link">Importer un son<input class="file-native" type="file" accept="audio/*" ${input}></label></span>${noneBox}</div>`;
+  return `<div class="sound">${file?`<button class="play" type="button" ${play} aria-label="Écouter ${esc(what)}"></button><span class="sound-name">${fileLabel(file)}</span>`:`<span class="${optional?"absent":"missing"}">${esc(missing)}</span>`}<span class="sound-actions">${file?`<button class="link" type="button" ${play.replace("data-play","data-cutsound")}>✂ Couper${soundTrimLabel(play)}</button>`:""}<button class="link tts-button" type="button" ${tts}>${file?"Régénérer":"Générer"} avec Piper</button><button class="link rec-button" type="button" ${tts.replace("data-tts","data-rec")}>${file?"Réenregistrer":"Enregistrer"} ma voix</button><label class="link">Importer un son<input class="file-native" type="file" accept="audio/*" ${input}></label></span>${noneBox}</div>`;
+}
+
+// Coupe d'un son court (titre, annonce, titre du pack) : gardée à côté du son, avec une empreinte du fichier.
+// Un son remplacé (Piper, micro, autre fichier) n'a plus la même empreinte : sa coupe est oubliée d'elle-même.
+const soundSig=f=>f?[f.name||"",f.size,f.lastModified||"",f.type||""].join("|"):"";
+function soundSlot(key,nodeId){
+  if(key==="cover")return {holder:state,field:"coverAudio"};
+  const node=nodeId?findNode(nodeId)?.node:null;
+  return node?{holder:node,field:key}:null;
+}
+function trimOf(holder,field){
+  const t=holder?.[field+"Trim"],f=holder?.[field];
+  return t&&f&&t.sig===soundSig(f)?t:{start:0,end:0};
+}
+function soundTrimLabel(play){
+  const key=play.match(/data-play="([^"]+)"/)?.[1],id=play.match(/data-node="([^"]+)"/)?.[1];
+  const slot=key&&soundSlot(key,id);if(!slot)return "";
+  const t=trimOf(slot.holder,slot.field);
+  return t.start||t.end?` (coupé ${formatTime(t.start,true)} / ${formatTime(t.end,true)})`:"";
+}
+async function cutSoundDialog(key,nodeId){
+  const slot=soundSlot(key,nodeId);if(!slot||cutting)return;
+  const file=slot.holder[slot.field];if(!file)return;
+  const t=trimOf(slot.holder,slot.field);
+  const what=key==="cover"?"titre du pack":key==="menuAudio"?"annonce":"titre";
+  cutting=true;let res;
+  try{res=await openAudioCutter({file,trimStart:t.start,trimEnd:t.end,title:what,chapters:false,openSheet,toast})}
+  finally{cutting=false}
+  if(!res||slot.holder[slot.field]!==file)return;
+  const r=x=>Math.round(x*100)/100,seg=res.segments[0];
+  slot.holder[slot.field+"Trim"]={start:r(seg.start),end:r(Math.max(0,res.duration-seg.end)),sig:soundSig(file)};
+  render();toast("Coupe enregistrée. Elle sera appliquée à l'export et dans l'essai sur la boîte virtuelle.");
 }
 
 // Lit un pack STUdio (.zip) et le reconstruit en arbre, sans toucher à l'éditeur.
@@ -305,7 +337,14 @@ function playSound(btn){
   const key=btn.dataset.play,node=btn.dataset.node?findNode(btn.dataset.node)?.node:null;
   const blob=key==="cover"?state.coverAudio:node?.[key];if(!blob)return;
   if(player){player.pause();URL.revokeObjectURL(player.src)}
-  player=new Audio(URL.createObjectURL(blob));player.play().catch(()=>toast("Lecture bloquée par le navigateur."));
+  // On écoute l'extrait gardé, comme il sonnera sur la boîte.
+  const t=trimOf(key==="cover"?state:node,key==="cover"?"coverAudio":key);
+  const p=player=new Audio(URL.createObjectURL(blob));
+  if(t.start||t.end){
+    p.addEventListener("loadedmetadata",()=>{p.currentTime=t.start},{once:true});
+    p.addEventListener("timeupdate",()=>{if(isFinite(p.duration)&&p.currentTime>=p.duration-t.end)p.pause()});
+  }
+  p.play().catch(()=>toast("Lecture bloquée par le navigateur."));
 }
 
 function bind(){
@@ -383,6 +422,7 @@ app.addEventListener("click",e=>{
   const rec=e.target.closest("[data-rec]");if(rec){recordForButton(rec);return}
   const crop=e.target.closest("[data-crop]");if(crop){cropDialog(crop.dataset.crop);return}
   const cut=e.target.closest("[data-cut]");if(cut){cutDialog(cut.dataset.cut);return}
+  const cs=e.target.closest("[data-cutsound]");if(cs){cutSoundDialog(cs.dataset.cutsound,cs.dataset.node);return}
   const paste=e.target.closest("[data-paste]");if(paste){pasteButton(paste.dataset.paste);return}
   const go=e.target.closest("[data-goto]");if(go)goTo(go.dataset.goto);
 });
@@ -933,7 +973,7 @@ async function preparePack({forExport=false,onProgress=()=>{}}={}){
     doneAudio++;
     return await addAsset(zip,mp3,".mp3");
   };
-  const coverImg=await imageAsset(coverPicture),coverSound=state.coverNoAudio?null:await audioAsset(state.coverAudio,"titre du pack");
+  const coverImg=await imageAsset(coverPicture),coverSound=state.coverNoAudio?null:await audioAsset(state.coverAudio,"titre du pack",trimOf(state,"coverAudio").start,trimOf(state,"coverAudio").end);
   const stages=[],actions=[];
   let col=0;
   if(!state.packId)state.packId=uid();
@@ -945,12 +985,12 @@ async function preparePack({forExport=false,onProgress=()=>{}}={}){
   // home : transition du bouton Maison depuis ce menu (null = couverture), up : retour au menu parent.
   const buildMenu=async(menu,depth,home)=>{
     const group=menu.id,y=depth*3+1,entries=[];
-    for(const it of menu.items)entries.push({it,image:await imageAsset(await nodeImage(it)),titleAudio:await audioAsset(voice(it),"titre de « "+(it.title.trim()||"sans titre")+" »")});
+    for(const it of menu.items)entries.push({it,image:await imageAsset(await nodeImage(it)),titleAudio:await audioAsset(voice(it),"titre de « "+(it.title.trim()||"sans titre")+" »",trimOf(it,"titleAudio").start,trimOf(it,"titleAudio").end)});
     const options=entries.map(e=>stage({name:e.it.title.trim(),type:"menu.optionstage",image:e.image,audio:e.titleAudio,controls:controls(true,true,true,false,false),groupId:group,home,x:col++,y:y+1}));
     const choose=action(depth?"Choix : "+menu.title.trim():"Choix des contenus","menu.optionsaction",options,group);
     actions.push(choose);
     let entry=choose;
-    const prompt=menu.noMenuAudio?null:await audioAsset(menu.menuAudio,"annonce de « "+(depth?menu.title.trim():"Menu principal")+" »");
+    const prompt=menu.noMenuAudio?null:await audioAsset(menu.menuAudio,"annonce de « "+(depth?menu.title.trim():"Menu principal")+" »",trimOf(menu,"menuAudio").start,trimOf(menu,"menuAudio").end);
     if(prompt){
       const q=stage({name:depth?"Annonce : "+menu.title.trim():"Annonce",type:"menu.questionstage",audio:prompt,controls:controls(false,false,false,false,true),groupId:group,x:col,y});
       q.okTransition=transition(choose);
