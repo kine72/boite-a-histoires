@@ -466,30 +466,43 @@ function fileNumber(name){
   if(m)return {n:parseInt(m[1],10),rest:clean(base.slice(0,m.index))};
   return null;
 }
+// « Le loup titre.mp3 » (ou « Le loup - titre », « 03_titre »…) est le titre prononcé de « Le loup.mp3 ».
+const TITLE_SUFFIX=/[\s_\-–—.]*(titre|title)\s*$/i;
 function groupNumberedFiles(files){
-  const groups=new Map(),loose=new Map(),looseImages=[],ignored=[],duplicates=[];
+  const groups=new Map(),loose=new Map(),looseImages=[],looseTitles=[],ignored=[],duplicates=[];
   const baseName=name=>name.replace(/\.[^.]+$/,"").trim();
+  const keyOf=name=>baseName(name).toLocaleLowerCase("fr");
   for(const f of files){
-    const kind=isAudioFile(f)?"audio":isImageFile(f)?"image":null;
+    let kind=isAudioFile(f)?"audio":isImageFile(f)?"image":null;
     if(!kind){ignored.push(f.name);continue}
-    const num=fileNumber(f.name);
+    let name=f.name;
+    if(kind==="audio"){
+      const base=baseName(f.name),stripped=base.replace(TITLE_SUFFIX,"");
+      if(stripped!==base&&stripped.trim()){kind="titleAudio";name=stripped+".mp3"}
+    }
+    const num=fileNumber(name);
     if(!num){
-      // Sans numéro : un son devient une histoire, ajoutée après les numérotées ; une image va avec le son du même nom.
+      // Sans numéro : un son devient une histoire, ajoutée après les numérotées ; image et titre vont avec le son du même nom.
       if(kind==="image"){looseImages.push(f);continue}
-      const key=baseName(f.name).toLocaleLowerCase("fr");
+      if(kind==="titleAudio"){looseTitles.push({f,key:keyOf(name)});continue}
+      const key=keyOf(name);
       if(loose.has(key)){duplicates.push(f.name);continue}
-      loose.set(key,{n:null,audio:f,image:null,title:baseName(f.name).replace(/_+/g," ").trim()});
+      loose.set(key,{n:null,audio:f,image:null,titleAudio:null,title:baseName(f.name).replace(/_+/g," ").trim()});
       continue;
     }
-    const g=groups.get(num.n)||{n:num.n,audio:null,image:null,title:""};
+    const g=groups.get(num.n)||{n:num.n,audio:null,image:null,titleAudio:null,title:""};
     if(g[kind]){duplicates.push(f.name);continue}
     g[kind]=f;
     if(num.rest&&(kind==="audio"||!g.title))g.title=num.rest;
     groups.set(num.n,g);
   }
   for(const img of looseImages){
-    const g=loose.get(baseName(img.name).toLocaleLowerCase("fr"));
+    const g=loose.get(keyOf(img.name));
     if(g&&!g.image)g.image=img;else ignored.push(img.name);
+  }
+  for(const {f,key} of looseTitles){
+    const g=loose.get(key);
+    if(g&&!g.titleAudio)g.titleAudio=f;else ignored.push(f.name);
   }
   const list=[...groups.values()].sort((a,b)=>a.n-b.n);
   // Même texte partout (le nom de la série) : ce n'est pas un titre, on laisse vide.
@@ -509,18 +522,19 @@ function bulkImport(menu){
     for(const g of groups){
       const it={...itemTemplate(),title:g.title};
       if(g.audio){it.audio={file:g.audio,url:URL.createObjectURL(g.audio)};warnBig(g.audio)}else noAudio++;
+      if(g.titleAudio)it.titleAudio=g.titleAudio;
       if(g.image){try{it.image=await loadImage(g.image)}catch(err){console.error("Image illisible :",g.image.name,err);badImages++}}
       if(!it.image)it.noImage=true; // sans image : le titre est écrit en blanc sur fond noir
       created.push(it);
     }
     menu.items.push(...created);
-    const withImg=created.filter(it=>it.image).length;
+    const withImg=created.filter(it=>it.image).length;const withVoice=created.filter(it=>it.titleAudio).length;
     afterReorg(created[0].id,`${created.length} histoire(s) créée(s). Il reste à vérifier les titres et à leur donner une voix.`);
-    const parts=[`${created.length} histoire(s) ajoutée(s) dans « ${menuLabel(menu)} », dans l'ordre des numéros puis, pour les fichiers sans numéro, dans l'ordre alphabétique, dont ${withImg} avec image${created.length>withImg?` (les autres affichent leur titre écrit sur fond noir)`:""}.`];
+    const parts=[`${created.length} histoire(s) ajoutée(s) dans « ${menuLabel(menu)} », dans l'ordre des numéros puis, pour les fichiers sans numéro, dans l'ordre alphabétique, dont ${withImg} avec image${created.length>withImg?` (les autres affichent leur titre écrit sur fond noir)`:""}${withVoice?`, et ${withVoice} avec leur titre prononcé (fichier « … titre »)`:""}.`];
     if(noAudio)parts.push(`${noAudio} numéro(s) sans fichier audio.`);
     if(badImages)parts.push(`${badImages} image(s) illisible(s).`);
     if(duplicates.length)parts.push(`En double, fichier non utilisé : ${duplicates.join(", ")}.`);
-    if(ignored.length)parts.push(`Ignoré(s), pas un son ni une image, ou image sans numéro ni son du même nom : ${ignored.join(", ")}.`);
+    if(ignored.length)parts.push(`Ignoré(s), pas un son ni une image, ou image / « titre » sans histoire du même nom : ${ignored.join(", ")}.`);
     parts.push("Restent à faire : le titre et sa voix pour chaque histoire. « Renommer en série… » sous la liste les fait tous d'un coup (Chapitre 1, 2, 3…).");
     const refreshed=document.querySelector("#importStatus");
     if(refreshed)refreshed.textContent=parts.join(" ");
@@ -547,7 +561,7 @@ function renameDialog(menu,list=null,{title="Renommer en série",intro="",model=
     <div class="field"><label for="seriesStart">Premier numéro</label><input id="seriesStart" type="number" min="0" step="1" value="1" style="max-width:8em"></div>
     </div>
     ${stories.some(it=>!it.image&&!it.noImage)?`<label class="check-line"><input type="checkbox" id="seriesNoImage" checked> Histoires sans image : écrire le titre sur fond noir (${stories.filter(it=>!it.image&&!it.noImage).length})</label>`:""}
-    <label class="check-line"><input type="checkbox" id="seriesVoice" checked> Générer la voix des titres avec Piper (remplace les voix existantes)</label>
+    <label class="check-line"><input type="checkbox" id="seriesVoice" ${stories.every(it=>it.titleAudio)?"":"checked"}> <span id="seriesVoiceLabel">Générer la voix des titres avec Piper</span></label>
     <p class="sheet-label" id="seriesPreview"></p>
     <button type="button" class="export sheet-ok"></button>`;
   const {dlg,close}=openSheet(title,intro||`Toutes les histoires de « ${esc(menuLabel(menu))} » sont renommées dans l'ordre de la liste. Les sous-menus ne sont pas touchés.`,body);
@@ -559,8 +573,11 @@ function renameDialog(menu,list=null,{title="Renommer en série",intro="",model=
     const names=on?stories.map((_,i)=>seriesTitle(modelIn.value,first()+i)):stories.map(it=>it.title.trim()||"(sans titre)");
     preview.textContent=(on?"Aperçu : « ":"Titres gardés : « ")+names.slice(0,2).join(" », « ")+(names.length>2?" » … « "+names[names.length-1]:"")+" ».";
     dlg.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",String(c.dataset.model===modelIn.value)));
+    // Titres changés : toutes les voix sont refaites. Sinon, seules les histoires sans voix en reçoivent une.
+    const voiced=stories.filter(it=>it.titleAudio).length;
+    dlg.querySelector("#seriesVoiceLabel").textContent=on||!voiced?`Générer la voix des titres avec Piper${voiced?` (remplace les voix déjà là : ${voiced})`:""}`:`Générer avec Piper la voix des titres qui n'en ont pas (${stories.length-voiced})`;
     const verbs=[on&&"Renommer",voiceBox.checked&&"donner une voix à"].filter(Boolean);
-    ok.textContent=verbs.length?verbs.join(" et ").replace(/^./,c=>c.toUpperCase())+` ${stories.length} histoire(s)`:"Valider";
+    ok.textContent=verbs.length?verbs.join(" et ").replace(/^./,c=>c.toUpperCase())+` ${on?stories.length:stories.length-voiced} histoire(s)`:"Valider";
   };
   dlg.querySelector(".chips").addEventListener("click",e=>{const c=e.target.closest("[data-model]");if(!c)return;modelIn.value=c.dataset.model;show()});
   for(const el of [modelIn,start,renameBox,voiceBox])el.addEventListener("input",show);
@@ -573,7 +590,7 @@ function renameDialog(menu,list=null,{title="Renommer en série",intro="",model=
     const missing=withVoice?stories.filter(it=>!it.title.trim()).length:0;
     close();
     afterReorg(null,rename?`${stories.length} histoire(s) renommée(s).`:"C'est noté.");
-    if(withVoice)await voiceSeries(stories.filter(it=>!it.noTitleAudio&&it.title.trim()));
+    if(withVoice)await voiceSeries(stories.filter(it=>!it.noTitleAudio&&it.title.trim()&&(rename||!it.titleAudio)));
     if(missing)toast(`${missing} histoire(s) sans titre : pas de voix générée pour elles.`);
   });
 }
